@@ -259,6 +259,8 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
         vm.messages.collect { m -> snack.showSnackbar(ctx.getString(m.res, *m.args.toTypedArray())) }
     }
     LaunchedEffect(mapReady) { if (mapReady) zvm.focus.collect { controller.fit(it, 96) } }
+    LaunchedEffect(Unit) { zvm.marksChanged.collect { vm.reloadAll() } }
+    LaunchedEffect(Unit) { vm.zonesPatched.collect { zvm.onZonesPatched(it) } }
     LaunchedEffect(Unit) {
         act.decrees.messages.collect { m -> snack.showSnackbar(ctx.getString(m.res, *m.args.toTypedArray())) }
     }

@@ -250,6 +250,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Нүкте таңдау режимі: картаның ортасындағы нысана арқылы дәл орналастыру. */
     private val _pick = MutableStateFlow<Pick?>(null); val pick: StateFlow<Pick?> = _pick
     private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 8); val messages = _messages.asSharedFlow()
+    /** Белгі сақталғанда жаңарған қорғау аймақтары (ZonesViewModel ашық жұмысты жаңартады). */
+    private val _zonesPatched = MutableSharedFlow<List<io.github.berikkkk.muragis.core.zones.ZoneRecord>>(extraBufferCapacity = 4); val zonesPatched = _zonesPatched.asSharedFlow()
     private val _backups = MutableStateFlow<List<File>>(emptyList()); val backups: StateFlow<List<File>> = _backups
 
     val filteredMonuments: StateFlow<List<Monument>> = combine(_monuments, _filter, prefs) { list, f, p ->
@@ -487,6 +489,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveMonument(m: Monument, done: (Boolean) -> Unit) = io {
         try {
             val saved = store.saveMonument(if (m.id.isEmpty()) m.copy(id = Ids.newId()) else m)
+            // Қорғау аймағы ↔ белгі: байланысқан аймақтар жаңарады (syncFromMark; аймақтар телефонда да сақталады)
+            runCatching { io.github.berikkkk.muragis.core.zones.ZoneMarkSync.fromMark(store, saved) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { _zonesPatched.tryEmit(it) }
             _monuments.value = store.monuments()
             _selected.value = saved.id
             withContext(Dispatchers.Main) { done(true); _editor.value = null }

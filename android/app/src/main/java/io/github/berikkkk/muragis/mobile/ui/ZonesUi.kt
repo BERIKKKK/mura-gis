@@ -128,6 +128,16 @@ private fun ZoneList(zvm: ZonesViewModel, vm: MainViewModel, controller: MapCont
     val list = saved.filter { q.isBlank() || it.f("name").contains(q, true) || it.f("name_ru").contains(q, true) || it.f("district").contains(q, true) }
     var docOpen by remember { mutableStateOf(false) }
     if (docOpen) DocDialog(zvm, combined = true, onDismiss = { docOpen = false })
+    val plan by zvm.syncPlan.collectAsState()
+    plan?.let { p ->
+        val lines = listOfNotNull(
+            if (p.linked > 0) stringResource(R.string.zone_sync_l_linked, p.linked) else null,
+            if (p.created.isNotEmpty()) stringResource(R.string.zone_sync_l_created, p.created.size) else null,
+            if (p.markPatches.isNotEmpty()) stringResource(R.string.zone_sync_l_marks, p.markPatches.size) else null,
+            if (p.zoneUpdates > 0) stringResource(R.string.zone_sync_l_zones, p.zoneUpdates) else null,
+        )
+        ConfirmDialog(stringResource(R.string.zone_sync_confirm, lines.joinToString("; ")), stringResource(R.string.zone_sync_all), onConfirm = { zvm.runSync() }, onDismiss = { zvm.cancelSync() })
+    }
     Column(Modifier.fillMaxSize()) {
         PanelHeader(stringResource(R.string.zones_title), null) { zvm.close() }
         Column(Modifier.padding(horizontal = 14.dp)) {
@@ -156,6 +166,7 @@ private fun ZoneList(zvm: ZonesViewModel, vm: MainViewModel, controller: MapCont
                 BigButton(stringResource(R.string.nipd_export_all), Modifier.weight(1f)) { zvm.openNipd(true) }
             }
             BigButton(stringResource(R.string.zone_doc_combined), Modifier.fillMaxWidth(), primary = true) { docOpen = true }
+            TextButton(onClick = { zvm.planSync() }) { Text(stringResource(R.string.zone_sync_all)) }
         }
     }
 }
@@ -274,7 +285,7 @@ private fun ZoneEditor(zvm: ZonesViewModel, vm: MainViewModel, controller: MapCo
     askLeave?.let { then -> ConfirmDialog(stringResource(R.string.zone_confirm_leave), stringResource(R.string.zone_leave), onConfirm = then, onDismiss = { askLeave = null }) }
     if (askDelete) ConfirmDialog(stringResource(R.string.zone_confirm_delete, title), stringResource(R.string.delete), onConfirm = { d.id?.let { zvm.delete(it) } }, onDismiss = { askDelete = false })
     if (askClear) ConfirmDialog(stringResource(R.string.zone_confirm_clear), stringResource(R.string.zone_clear_points), onConfirm = { zvm.clearPoints() }, onDismiss = { askClear = false })
-    if (pickMark) MarkPickDialog(zvm, vm, lang, onPick = { zvm.setMark(it) }, onDismiss = { pickMark = false })
+    if (pickMark) MarkPickDialog(zvm, vm, lang, onPick = { id -> monuments.firstOrNull { it.id == id }?.let { zvm.linkMark(it) } ?: zvm.setMark(id) }, onDismiss = { pickMark = false })
 }
 
 /** Дәл өлшемді тіктөртбұрыш / шаршы: ұзындығы, ені, бағыты (азимут) және орны (нүктелердің ортасы, 1-нүкте не карта ортасы). */

@@ -736,4 +736,14 @@
     <string name="zone_doc_missing_kk">%1$d ескерткіштің қазақша мәліметтері толық емес — орнына орысшасы алынды.</string>
     <string name="zone_doc_missing_ru">%1$d ескерткіштің орысша мәліметтері толық емес — орнына қазақшасы алынды.</string>
     <string name="zone_sat_attr">Сурет: © Esri, Maxar, Earthstar Geographics</string>
+    <string name="zone_sync_all">Белгілермен синхрондау</string>
+    <string name="zone_sync_nothing">Барлық аймақ белгілермен синхрондалған.</string>
+    <string name="zone_sync_l_linked">белгімен байланыстырылады (атауы бірдей, 2 км ішінде): %1$d аймақ</string>
+    <string name="zone_sync_l_created">жаңа белгі жасалады (шекараның ортасына): %1$d</string>
+    <string name="zone_sync_l_marks">белгі жаңартылады: %1$d</string>
+    <string name="zone_sync_l_zones">аймақ жаңартылады: %1$d</string>
+    <string name="zone_sync_confirm">Синхрондау: %1$s. Бос өріс екінші жазбадан толтырылады, мәндері әртүрлі болса — соңғы өзгертілгені алынады; толтырылған өріс өшірілмейді. Жалғастырасыз ба?</string>
+    <string name="zone_sync_done">Синхрондалды: байланысты %1$d, жаңа белгі %2$d, белгі жаңарды %3$d, аймақ жаңарды %4$d (өткізілді: %5$d)</string>
+    <string name="zone_sync_mark_updated">Байланысқан ескерткіш белгісі де жаңартылды</string>
+    <string name="zone_sync_linked">Белгіден толтырылды: %1$d өріс</string>
 </resources>

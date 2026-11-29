@@ -728,4 +728,14 @@
     <string name="zone_doc_missing_kk">У %1$d памятников не заполнены казахские сведения — вместо них взяты русские.</string>
     <string name="zone_doc_missing_ru">У %1$d памятников не заполнены русские сведения — вместо них взяты казахские.</string>
     <string name="zone_sat_attr">Снимок: © Esri, Maxar, Earthstar Geographics</string>
+    <string name="zone_sync_all">Синхронизировать с метками</string>
+    <string name="zone_sync_nothing">Все зоны уже синхронизированы с метками.</string>
+    <string name="zone_sync_l_linked">зоны, связываемые с метками (то же наименование, в пределах 2 км): %1$d</string>
+    <string name="zone_sync_l_created">будут созданы новые метки (в центре границы): %1$d</string>
+    <string name="zone_sync_l_marks">будут обновлены метки: %1$d</string>
+    <string name="zone_sync_l_zones">будут обновлены зоны: %1$d</string>
+    <string name="zone_sync_confirm">Синхронизация: %1$s. Пустые поля заполняются из второй записи, при разных значениях берётся последнее изменённое; заполненные поля не стираются. Продолжить?</string>
+    <string name="zone_sync_done">Синхронизировано: связано %1$d, новых меток %2$d, обновлено меток %3$d, обновлено зон %4$d (пропущено: %5$d)</string>
+    <string name="zone_sync_mark_updated">Связанная метка памятника тоже обновлена</string>
+    <string name="zone_sync_linked">Заполнено из метки: полей %1$d</string>
 </resources>

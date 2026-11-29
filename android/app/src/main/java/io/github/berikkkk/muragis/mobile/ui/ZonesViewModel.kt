@@ -14,6 +14,7 @@ import io.github.berikkkk.muragis.core.model.Lang
 import io.github.berikkkk.muragis.core.model.Monument
 import io.github.berikkkk.muragis.core.zones.NipdExport
 import io.github.berikkkk.muragis.core.zones.ZoneDoc
+import io.github.berikkkk.muragis.core.zones.ZoneMarkSync
 import io.github.berikkkk.muragis.mobile.map.ZoneScheme
 import io.github.berikkkk.muragis.core.zones.ZoneGeoJson
 import io.github.berikkkk.muragis.core.zones.ZoneGeometry
@@ -95,6 +96,8 @@ class ZonesViewModel(app: Application) : AndroidViewModel(app) {
     private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 8); val messages = _messages.asSharedFlow()
     /** Картаны осы аумаққа жылжыту (ескерткіштен ашқанда). */
     private val _focus = MutableSharedFlow<io.github.berikkkk.muragis.core.geo.Bounds>(extraBufferCapacity = 2); val focus = _focus.asSharedFlow()
+    /** Белгілер өзгерді (аймақпен синхрондау) — ескерткіштер тізімін қайта оқу керек. */
+    private val _marksChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 2); val marksChanged = _marksChanged.asSharedFlow()
 
     /** Аймақтардың есебі (нүктелер, қашықтықтар не тәсіл өзгерген сайын). */
     val result: StateFlow<ZoneGeometry.Outcome?> = combine(_draft, _method) { d, m ->
@@ -212,6 +215,45 @@ class ZonesViewModel(app: Application) : AndroidViewModel(app) {
     fun setMethod(m: ZoneGeometry.Method) { _method.value = m; sp.edit().putString("method", m.code).apply() }
     fun setMark(id: String) = setDraft(_draft.value.copy(markId = id))
 
+    /** Аймақты белгіге байланыстыру (linkZoneToMark): айырмашылық болса — аймақтың өрістері белгіден толтырылады (белгінікі басым). */
+    fun linkMark(m: Monument) {
+        val d = _draft.value
+        val zp = ZoneMarkSync.diff(d.fields, ZoneMarkSync.markRecord(m), preferZone = false).zp
+        setDraft(d.copy(markId = m.id, fields = if (zp != null) d.fields + zp else d.fields))
+        if (zp != null) msg(R.string.zone_sync_linked, zp.size)
+    }
+
+    /** Белгі сақталды (ескерткіш терезесі): оған байланысқан аймақтар жаңарды — тізім және ашық жұмыс (тек өзгерген өрістер). */
+    fun onZonesPatched(patched: List<ZoneRecord>) {
+        if (patched.isEmpty()) return
+        reload()
+        val d = _draft.value
+        patched.firstOrNull { it.id == d.id }?.let { rec ->
+            val f = d.fields.toMutableMap()
+            for (k in ZoneMarkSync.SYNC_KEYS + listOf("gen", "gen_ru", "type", "d1", "d2", "d3")) rec.fields[k]?.let { if (it != d.fields[k]) f[k] = it }
+            val nd = d.copy(fields = f)
+            val wasClean = !dirty.value
+            setDraft(nd); if (wasClean) markClean(nd)
+        }
+    }
+
+    /** «Белгілермен синхрондау» (syncAllMarks): алдымен жоспар көрсетіледі. */
+    private val _syncPlan = MutableStateFlow<ZoneMarkSync.Plan?>(null); val syncPlan: StateFlow<ZoneMarkSync.Plan?> = _syncPlan
+    fun planSync() = io {
+        val p = ZoneMarkSync.plan(g.store.zones(), g.store.monuments())
+        if (p.isEmpty) msg(R.string.zone_sync_nothing) else _syncPlan.value = p
+    }
+    fun cancelSync() { _syncPlan.value = null }
+    /** Растау терезесі жабылмай тұрып жоспар алынады (терезе onDismiss-те жоспарды тазалайды). */
+    fun runSync() { val p = _syncPlan.value ?: return; _syncPlan.value = null; applySync(p) }
+    private fun applySync(p: ZoneMarkSync.Plan) = io {
+        val skipped = ZoneMarkSync.apply(g.store, p)
+        _saved.value = g.store.zones()
+        _marksChanged.tryEmit(Unit)
+        _draft.value.id?.let { id -> g.store.zone(id)?.let { rec -> val nd = ZoneDraft.of(rec); if (!dirty.value) { setDraft(nd); markClean(nd) } } }
+        msg(R.string.zone_sync_done, p.linked, p.created.size, p.markPatches.size, p.zoneUpdates, skipped)
+    }
+
     /* ---------- Сақтау ---------- */
 
     fun save(asNew: Boolean = false) = io {
@@ -224,6 +266,8 @@ class ZonesViewModel(app: Application) : AndroidViewModel(app) {
             }, error = true)
             return@io
         }
+        // Байланысқан белгіге аймақтың мәліметтері жазылады (pushToMark; толтырылған өріс бос мәнмен өшірілмейді)
+        if (runCatching { ZoneMarkSync.pushToMark(g.store, rec) }.getOrNull() != null) { _marksChanged.tryEmit(Unit); msg(R.string.zone_sync_mark_updated) }
         val nd = ZoneDraft.of(rec)
         setDraft(nd); markClean(nd)
         _saved.value = g.store.zones()

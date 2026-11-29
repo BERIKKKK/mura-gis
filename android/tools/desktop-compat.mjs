@@ -13,6 +13,7 @@
 //   node desktop-compat.mjs decree [polyfill]        — кіріктірілген атау сәйкестендіргіш (assets/decree/bridge.js) плагиннің өзімен
 //                                                       (plugin-sdk/tools/run.mjs) бірдей сақтайды және ұсынады; polyfill — DecompressionStream-сіз
 //   node desktop-compat.mjs zone-doc <file.json>     — src/qorgau/app.js: infoFrom, docText (екі тіл), sectionXml, coordTableXml (DOCX мәтіні мен XML)
+//   node desktop-compat.mjs zone-sync <file.json>    — src/qorgau/app.js: syncDiff, ringCenter, normName (аймақ ↔ белгі синхрондауы)
 //   node desktop-compat.mjs zones-gpkg <file> [write] — main/gpkg.js + main/store.js: zones қабатын оқу (Store.clean тексерісімен) не жазу
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -252,6 +253,31 @@ if (cmd === 'read-gpkg') {
   });
   const words = (inp.words || []).map(w => ({ kk: Z.genitive(w), ru: Z.genitiveRu(w) }));
   process.stdout.write(JSON.stringify({ cases: out, words }));
+} else if (cmd === 'zone-sync') {
+  const fs = await import('node:fs');
+  const vm = await import('node:vm');
+  const src = fs.readFileSync(path.join(repo, 'src', 'qorgau', 'app.js'), 'utf8');
+  const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i + 1); if (i < 0 || j < 0) throw new Error('app.js белгісі табылмады: ' + a); return src.slice(i, j); };
+  const ctx = { localStorage: { getItem: () => null, setItem() {} } };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  const code = [
+    "const RU = false, tx = (kk, ru) => kk, UI = 'kk', docLang = () => 'kk', dl = (l, kk, ru) => (l === 'ru' ? ru : kk), I18N = { ru: false };",
+    cut('const ZONES = [', '/* ======================= Күй'),
+    cut('/* ======================= Заңнамаға сәйкестік', '/* ======================= Ережелер'),
+    cut('const SYNC_KEYS', '/** Сақталған аймақтың мәліметтерін'),
+    cut('function ringCenter', 'const hex16'),
+    'globalThis.__s = { syncDiff, ringCenter, normName, distLL };',
+  ].join('\n').replace(/^export /gm, '');
+  vm.runInContext(code, ctx);
+  const S = ctx.__s;
+  const inp = JSON.parse(fs.readFileSync(file, 'utf8'));
+  process.stdout.write(JSON.stringify({
+    diffs: inp.diffs.map(c => S.syncDiff(c.f, c.m, c.prefer)),
+    centers: inp.rings.map(r => S.ringCenter(r)),
+    names: inp.names.map(n => S.normName(n)),
+    dists: inp.pairs.map(([a, b]) => S.distLL(a, b)),
+  }));
 } else if (cmd === 'zones-gpkg') {
   const { Project } = require(path.join(repo, 'main', 'gpkg.js'));
   const { Store } = require(path.join(repo, 'main', 'store.js'));
