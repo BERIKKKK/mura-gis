@@ -12,6 +12,7 @@
 //   node desktop-compat.mjs nipd <file.json>         — plugin-sdk/lib (attrs.js map/validate, geo.js orient/validate): НИПД экспорты
 //   node desktop-compat.mjs decree [polyfill]        — кіріктірілген атау сәйкестендіргіш (assets/decree/bridge.js) плагиннің өзімен
 //                                                       (plugin-sdk/tools/run.mjs) бірдей сақтайды және ұсынады; polyfill — DecompressionStream-сіз
+//   node desktop-compat.mjs zone-doc <file.json>     — src/qorgau/app.js: infoFrom, docText (екі тіл), sectionXml, coordTableXml (DOCX мәтіні мен XML)
 //   node desktop-compat.mjs zones-gpkg <file> [write] — main/gpkg.js + main/store.js: zones қабатын оқу (Store.clean тексерісімен) не жазу
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -218,6 +219,39 @@ if (cmd === 'read-gpkg') {
     sugPlugin.push((s.result.items || []).map(it => ({ title: it.title, fields: it.fields })));
   }
   process.stdout.write(JSON.stringify({ bridge: { ready: an.ready.map(x => ({ rec: x.rec, index: x.index, warn: x.warn, expected: x.expected })), errors: an.errors }, one, plugin, sugBridge, sugPlugin, inflates }));
+} else if (cmd === 'zone-doc') {
+  // Құжат мәтіні мен Word XML — desktop кодының өзі (node:vm). Мәтін енін өлшеу — тестке ортақ қарапайым өлшегіш (1 таңба = 7,5 px).
+  const fs = await import('node:fs');
+  const vm = await import('node:vm');
+  const src = fs.readFileSync(path.join(repo, 'src', 'qorgau', 'app.js'), 'utf8');
+  const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i + 1); if (i < 0 || j < 0) throw new Error('app.js белгісі табылмады: ' + a); return src.slice(i, j); };
+  const ctx = { localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null,
+    createElement: () => ({ getContext: () => ({ font: '', measureText: t => ({ width: t.length * 7.5 }) }) }) } };
+  ctx.globalThis = ctx; ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(repo, 'src', 'js', 'regions.js'), 'utf8'), ctx);
+  const code = [
+    "const RU = false, tx = (kk, ru) => kk, UI = 'kk', dl = (l, kk, ru) => (l === 'ru' ? ru : kk), REG = globalThis.MuraRegions;",
+    "let DOCLANG = 'kk'; const docLang = () => DOCLANG;",
+    "const I18N = { ru: false, field(o, key, l) { if (!o) return ''; const kk = String(o[key] == null ? '' : o[key]).trim(), ru = String(o[key + '_ru'] == null ? '' : o[key + '_ru']).trim(); return l === 'ru' ? (ru || kk) : (kk || ru); } };",
+    cut('const ZONES = [', '/* ======================= Күй'),
+    cut('/* ======================= Заңнамаға сәйкестік', '/* ======================= Ережелер'),
+    cut('function haValues', '/* ======================= Экспорт: GeoJSON'),
+    cut('const xml = s =>', '/** Дайын дене (body XML)'),
+    'globalThis.__d = { computeZones, infoFrom, docText, sectionXml, coordTableXml, genitive, genitiveRu, setLang: l => { DOCLANG = l; } };',
+  ].join('\n').replace(/^export /gm, '');
+  vm.runInContext(code, ctx);
+  const Z = ctx.__d;
+  const inp = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const out = inp.cases.map(c => {
+    Z.setLang(c.lang);
+    const R = Z.computeZones(c.pts, c.dists, null, 'center');
+    const T = Z.docText(R, Z.infoFrom(c.fields, c.lang));
+    return { title: T.title, period: T.period, body: T.body, schemeTitle: T.schemeTitle, gen: T.I.gen,
+      section: Z.sectionXml(T, R, c.img, c.idx, c.opt || {}), coords: Z.coordTableXml(R, c.lang) };
+  });
+  const words = (inp.words || []).map(w => ({ kk: Z.genitive(w), ru: Z.genitiveRu(w) }));
+  process.stdout.write(JSON.stringify({ cases: out, words }));
 } else if (cmd === 'zones-gpkg') {
   const { Project } = require(path.join(repo, 'main', 'gpkg.js'));
   const { Store } = require(path.join(repo, 'main', 'store.js'));
