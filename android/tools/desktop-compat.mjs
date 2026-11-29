@@ -131,7 +131,8 @@ if (cmd === 'read-gpkg') {
     cut('const NAME_KEYS', '/** Файлдың мәтіні'),
     cut('const DEG = Math.PI / 180;', 'const fmtAz ='),
     cut('export function rectangle', "$('qaRectFrom')"),
-    'globalThis.__z = { computeZones, checkLegal, legalDistance, parseZonesGeojson, roundHa, rectangle, bearing, distM };',
+    cut('function circleRing', '/** Циркульдің нүктесі'),
+    'globalThis.__z = { computeZones, checkLegal, legalDistance, parseZonesGeojson, roundHa, rectangle, bearing, distM, circleRing };',
   ].join('\n').replace(/^export /gm, '');
   const ctx = { localStorage: { getItem: () => null, setItem() {} }, globalThis: {} };
   ctx.globalThis = ctx;
@@ -154,7 +155,8 @@ if (cmd === 'read-gpkg') {
   const geojson = (inp.geojson || []).map(g => { try { return Z.parseZonesGeojson(g); } catch (e) { return { error: e.message }; } });
   const rects = (inp.rects || []).map(r => Z.rectangle(r.origin, r.L, r.W, r.az, r.fromP1).map(p => [p.lat, p.lon]));
   const measures = (inp.measures || []).map(m => ({ az: Z.bearing(m.a, m.b), len: Z.distM(m.a, m.b) }));
-  process.stdout.write(JSON.stringify({ cases, geojson, rects, measures }));
+  const circles = (inp.measures || []).map(m => Z.circleRing(m.a, Z.distM(m.a, m.b), 16).map(p => [p.lat, p.lon]));
+  process.stdout.write(JSON.stringify({ cases, geojson, rects, measures, circles }));
 } else if (cmd === 'nipd') {
   // nipd-exporter плагині қолданатын SDK көмекшілері: { schema, items: [{ sources, ring }] } → { records, errors, ring, gerr }
   const fs = require('node:fs');

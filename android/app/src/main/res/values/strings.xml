@@ -746,4 +746,13 @@
     <string name="zone_sync_done">Синхрондалды: байланысты %1$d, жаңа белгі %2$d, белгі жаңарды %3$d, аймақ жаңарды %4$d (өткізілді: %5$d)</string>
     <string name="zone_sync_mark_updated">Байланысқан ескерткіш белгісі де жаңартылды</string>
     <string name="zone_sync_linked">Белгіден толтырылды: %1$d өріс</string>
+    <string name="zone_tool_points">Нүктелер</string>
+    <string name="zone_tool_ruler">Сызғыш</string>
+    <string name="zone_tool_compass">Циркуль</string>
+    <string name="zone_ruler_hint_a">Сызғыш: басын картадан басыңыз (шекара мен аймақ нүктелеріне магниттеледі).</string>
+    <string name="zone_ruler_hint_b">Сызғыш: соңын басыңыз.</string>
+    <string name="zone_compass_hint_c">Циркуль: центрді басыңыз.</string>
+    <string name="zone_compass_hint_r">Циркуль: радиус нүктесін басыңыз.</string>
+    <string name="zone_azimuth">азимут</string>
+    <string name="zone_measure_clear">Өлшемдерді тазалау</string>
 </resources>

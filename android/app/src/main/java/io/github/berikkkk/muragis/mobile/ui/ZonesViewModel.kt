@@ -39,6 +39,15 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
+/** Картаны басқанда не болады: шекара нүктесі, сызғыш (екі нүкте — ұзындығы, азимуты), циркуль (центр, радиус). */
+enum class ZoneTool { POINTS, RULER, COMPASS }
+
+/** Өлшем: [compass] — шеңбер ([a] — центр, [b] — радиус нүктесі), әйтпесе сызғыш [a] → [b]. */
+data class ZoneMeasure(val id: Int, val compass: Boolean, val a: LatLon, val b: LatLon) {
+    val len get() = ZoneGeometry.distM(a, b)
+    val az get() = ZoneGeometry.bearing(a, b)
+}
+
 /** «Қорғау аймағы» бүйір панелінің беттері (тек планшет). */
 enum class ZonePage { LIST, EDIT }
 
@@ -126,7 +135,27 @@ class ZonesViewModel(app: Application) : AndroidViewModel(app) {
     fun open() { _page.value = if (_draft.value.id != null || _draft.value.pts.isNotEmpty()) ZonePage.EDIT else ZonePage.LIST; reload() }
     fun close() { _page.value = null; _addMode.value = false }
     fun showList() { _page.value = ZonePage.LIST; _addMode.value = false; reload() }
-    fun setAddMode(on: Boolean) { _addMode.value = on }
+    fun setAddMode(on: Boolean) { _addMode.value = on; if (on) { _tool.value = ZoneTool.POINTS; _pending.value = null } }
+
+    /* ---------- Өлшеу құралдары (сызғыш, циркуль) — сақталмайды ---------- */
+    private val _tool = MutableStateFlow(ZoneTool.POINTS); val tool: StateFlow<ZoneTool> = _tool
+    private val _measures = MutableStateFlow<List<ZoneMeasure>>(emptyList()); val measures: StateFlow<List<ZoneMeasure>> = _measures
+    /** Бірінші нүктесі қойылған өлшем (сызғыштың басы / циркульдің центрі). */
+    private val _pending = MutableStateFlow<LatLon?>(null); val pending: StateFlow<LatLon?> = _pending
+    private var measureSeq = 0
+
+    fun setTool(t: ZoneTool) { _tool.value = t; _pending.value = null; if (t != ZoneTool.POINTS) _addMode.value = false }
+    fun measureTap(p: LatLon) {
+        val a = _pending.value
+        if (a == null) { _pending.value = p; return }
+        if (ZoneGeometry.distM(a, p) < 0.005) return
+        _measures.value = _measures.value + ZoneMeasure(++measureSeq, _tool.value == ZoneTool.COMPASS, a, p)
+        _pending.value = null
+    }
+    fun removeMeasure(id: Int) { _measures.value = _measures.value.filter { it.id != id } }
+    fun clearMeasures() { _measures.value = emptyList(); _pending.value = null }
+    /** Магниттелетін нүктелер: шекара нүктелері және есептелген аймақтардың бұрыштары. */
+    fun snapCandidates(): List<LatLon> = _draft.value.pts + ((result.value as? ZoneGeometry.Outcome.Ok)?.r?.num?.drop(1)?.flatten() ?: emptyList())
 
     private fun setDraft(d: ZoneDraft) {
         _draft.value = d

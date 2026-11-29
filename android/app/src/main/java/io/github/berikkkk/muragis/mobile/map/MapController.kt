@@ -283,6 +283,25 @@ class MapController(private val ctx: Context, val view: MapView, private val eve
         zoneVertices = vertices
         pushZones(rings, colors, vertices)
     }
+    /** Өлшеу құралдары: сызықтар (сызғыш, циркуль шеңбері мен радиусы) және нүктелер. */
+    fun setMeasures(lines: List<List<LatLon>>, points: List<LatLon>) {
+        push(StyleBuilder.SRC_MEASURE, fc(JSONArray().apply { lines.filter { it.size >= 2 }.forEach { put(line(it, JSONObject())) } }))
+        push(StyleBuilder.SRC_MEASURE_PTS, fc(JSONArray().apply { points.forEach { put(point(it.lon, it.lat, JSONObject())) } }))
+    }
+
+    /** Басылған нүктеге экранда [px] dp ішіндегі ең жақын нүкте (магниттелу); жоқ болса — нүктенің өзі. */
+    fun snap(lat: Double, lon: Double, candidates: List<LatLon>, px: Float = 22f): LatLon {
+        val m = map ?: return LatLon(lat, lon)
+        val sp = m.projection.toScreenLocation(LatLng(lat, lon))
+        var best: LatLon? = null; var bd = px * density
+        for (c in candidates) {
+            val q = m.projection.toScreenLocation(LatLng(c.lat, c.lon))
+            val d = hypot(q.x - sp.x, q.y - sp.y)
+            if (d < bd) { bd = d; best = c }
+        }
+        return best ?: LatLon(lat, lon)
+    }
+
     private var zoneRings: List<List<LatLon>> = emptyList()
     private var zoneColors: List<String> = emptyList()
     private var zoneVertices: List<LatLon> = emptyList()

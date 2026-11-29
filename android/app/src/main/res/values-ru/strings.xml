@@ -738,4 +738,13 @@
     <string name="zone_sync_done">Синхронизировано: связано %1$d, новых меток %2$d, обновлено меток %3$d, обновлено зон %4$d (пропущено: %5$d)</string>
     <string name="zone_sync_mark_updated">Связанная метка памятника тоже обновлена</string>
     <string name="zone_sync_linked">Заполнено из метки: полей %1$d</string>
+    <string name="zone_tool_points">Точки</string>
+    <string name="zone_tool_ruler">Линейка</string>
+    <string name="zone_tool_compass">Циркуль</string>
+    <string name="zone_ruler_hint_a">Линейка: нажмите начало на карте (притягивается к точкам границы и зон).</string>
+    <string name="zone_ruler_hint_b">Линейка: нажмите конец.</string>
+    <string name="zone_compass_hint_c">Циркуль: нажмите центр.</string>
+    <string name="zone_compass_hint_r">Циркуль: нажмите точку радиуса.</string>
+    <string name="zone_azimuth">азимут</string>
+    <string name="zone_measure_clear">Очистить измерения</string>
 </resources>

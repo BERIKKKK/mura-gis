@@ -204,6 +204,10 @@ private fun ZoneEditor(zvm: ZonesViewModel, vm: MainViewModel, controller: MapCo
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
             // ---------- Шекара нүктелері ----------
             ChromeLabel(stringResource(R.string.zone_points, d.pts.size))
+            val tool by zvm.tool.collectAsState()
+            Segmented(listOf(ZoneTool.POINTS to stringResource(R.string.zone_tool_points), ZoneTool.RULER to stringResource(R.string.zone_tool_ruler),
+                ZoneTool.COMPASS to stringResource(R.string.zone_tool_compass)), tool, Modifier.padding(bottom = 8.dp)) { zvm.setTool(it) }
+            if (tool != ZoneTool.POINTS) MeasureList(zvm, tool)
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (addMode) Chrome.accent.copy(alpha = 0.18f) else Chrome.bg2)
                 .clickable { zvm.setAddMode(!addMode) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.TouchApp, null, tint = if (addMode) Chrome.accent else Chrome.dim)
@@ -583,4 +587,26 @@ private fun DocDialog(zvm: ZonesViewModel, combined: Boolean, onDismiss: () -> U
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+/** Сызғыш пен циркульдің өлшемдері: ұзындығы мен азимуты / радиусы мен диаметрі; нүктелерге магниттеледі. */
+@Composable
+private fun MeasureList(zvm: ZonesViewModel, tool: ZoneTool) {
+    val list by zvm.measures.collectAsState()
+    val pending by zvm.pending.collectAsState()
+    Text(stringResource(when {
+        tool == ZoneTool.RULER && pending == null -> R.string.zone_ruler_hint_a
+        tool == ZoneTool.RULER -> R.string.zone_ruler_hint_b
+        pending == null -> R.string.zone_compass_hint_c
+        else -> R.string.zone_compass_hint_r
+    }), color = Chrome.dim, fontSize = 13.sp)
+    list.forEachIndexed { k, m ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text((if (m.compass) "○" else "") + (k + 1) + ".", color = Chrome.accent, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(40.dp))
+            Text(if (m.compass) "R " + ZoneGeoJson.fmtLen(m.len) + " м · D " + ZoneGeoJson.fmtLen(2 * m.len) + " м"
+                else ZoneGeoJson.fmtLen(m.len) + " м · " + stringResource(R.string.zone_azimuth) + " " + ZoneGeoJson.fmtAz(m.az), fontSize = 14.sp, modifier = Modifier.weight(1f))
+            IconButton(onClick = { zvm.removeMeasure(m.id) }) { Icon(Icons.Filled.Close, stringResource(R.string.delete), tint = Chrome.dim) }
+        }
+    }
+    if (list.isNotEmpty() || pending != null) TextButton(onClick = { zvm.clearMeasures() }) { Text(stringResource(R.string.zone_measure_clear)) }
 }

@@ -193,6 +193,11 @@ class ZonesCompatTest {
             assertEquals("bearing #$i", e.jsonObject["az"]!!.jsonPrimitive.double, ZoneGeometry.bearing(a, b), 1e-9)
             assertEquals("distM #$i", e.jsonObject["len"]!!.jsonPrimitive.double, ZoneGeometry.distM(a, b), 1e-7)
         }
+        out["circles"]!!.jsonArray.forEachIndexed { i, e ->
+            val (a, b) = measures[i]
+            val c = ZoneGeometry.circleRing(a, ZoneGeometry.distM(a, b), 16)
+            e.jsonArray.forEachIndexed { k, p -> assertEquals("circle #$i[$k]", p.jsonArray[0].jsonPrimitive.double, c[k].lat, 1e-11); assertEquals(p.jsonArray[1].jsonPrimitive.double, c[k].lon, 1e-11) }
+        }
         // GeoJSON импорты: жұмыс үстеліндегі parseZonesGeojson-мен бірдей
         val ge = out["geojson"]!!.jsonArray
         geo.forEachIndexed { i, g ->

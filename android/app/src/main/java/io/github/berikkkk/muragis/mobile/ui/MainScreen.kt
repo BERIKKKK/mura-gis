@@ -131,7 +131,7 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
         MapController(ctx, mapView, object : MapEvents {
             override fun onMapTap(lat: Double, lon: Double) {
                 when {
-                    zoneTaps() -> zvm.addPoint(lat, lon)
+                    zoneTaps() -> if (zvm.tool.value == ZoneTool.POINTS) zvm.addPoint(lat, lon) else zvm.measureTap(controller.snap(lat, lon, zvm.snapCandidates()))
                     vm.edit.value != null -> vm.addPoint(lat, lon)
                     else -> { vm.select(null); vm.selectRoute(null); vm.selectPlace(null) }
                 }
@@ -153,10 +153,13 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
             override fun onBearing(bearing: Double) { if (abs(bearing.toFloat() - bearingState.floatValue) > 0.5f || bearing == 0.0) bearingState.floatValue = bearing.toFloat() }
             override fun onPinTap() = vm.openSheet(Sheet.Pin)
             override fun capturesTaps() = zoneTaps()
-            override fun canDragZoneVertices() = tabletState.value && zvm.page.value == ZonePage.EDIT && vm.edit.value == null && vm.pick.value == null
+            // Өлшеу кезінде нүктелер сүйретілмейді — басу оларға магниттеледі
+            override fun canDragZoneVertices() = tabletState.value && zvm.page.value == ZonePage.EDIT && zvm.tool.value == ZoneTool.POINTS &&
+                vm.edit.value == null && vm.pick.value == null
             override fun onZoneVertexMoved(index: Int, lat: Double, lon: Double) = zvm.movePoint(index, lat, lon)
             /** Қорғау аймағының нүктелерін қою режимі (планшет). */
-            private fun zoneTaps() = tabletState.value && zvm.page.value == ZonePage.EDIT && zvm.addMode.value && vm.edit.value == null && vm.pick.value == null
+            private fun zoneTaps() = tabletState.value && zvm.page.value == ZonePage.EDIT && (zvm.addMode.value || zvm.tool.value != ZoneTool.POINTS) &&
+                vm.edit.value == null && vm.pick.value == null
         })
     }
     var mapReady by remember { mutableStateOf(false) }
@@ -260,6 +263,16 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
     }
     LaunchedEffect(mapReady) { if (mapReady) zvm.focus.collect { controller.fit(it, 96) } }
     LaunchedEffect(Unit) { zvm.marksChanged.collect { vm.reloadAll() } }
+    // Өлшемдер картада (тек өңдеу беті ашық тұрғанда)
+    val zmeasures by zvm.measures.collectAsState()
+    val zpending by zvm.pending.collectAsState()
+    LaunchedEffect(mapReady, tablet, zpage, zmeasures, zpending) {
+        if (!mapReady) return@LaunchedEffect
+        if (tablet && zpage == ZonePage.EDIT) {
+            val lines = zmeasures.flatMap { m -> if (m.compass) listOf(io.github.berikkkk.muragis.core.zones.ZoneGeometry.circleRing(m.a, m.len).let { it + it.first() }, listOf(m.a, m.b)) else listOf(listOf(m.a, m.b)) }
+            controller.setMeasures(lines, zmeasures.flatMap { listOf(it.a, it.b) } + listOfNotNull(zpending))
+        } else controller.setMeasures(emptyList(), emptyList())
+    }
     LaunchedEffect(Unit) { vm.zonesPatched.collect { zvm.onZonesPatched(it) } }
     LaunchedEffect(Unit) {
         act.decrees.messages.collect { m -> snack.showSnackbar(ctx.getString(m.res, *m.args.toTypedArray())) }

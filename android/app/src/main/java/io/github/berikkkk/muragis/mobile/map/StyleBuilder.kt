@@ -29,6 +29,9 @@ object StyleBuilder {
     /** Қорғау аймағы (тек планшет): шекаралар (`color`, `k` = 0 ескерткіш … 3 ландшафт) және ескерткіш шекарасының нүктелері. */
     const val SRC_ZONES = "zones"
     const val SRC_ZONE_PTS = "zone-pts"
+    /** Өлшеу құралдары (сызғыш, циркуль): сызықтар (`k` = 1 — уақытша) және нүктелер. */
+    const val SRC_MEASURE = "measure"
+    const val SRC_MEASURE_PTS = "measure-pts"
     const val LYR_PLACES = "place-point"
     const val LYR_PIN = "pin-dot"
     const val LYR_CLUSTER = "mon-cluster"
@@ -83,7 +86,7 @@ object StyleBuilder {
 
         sources.put(SRC_ROUTES, geo()).put(SRC_EDIT, geo()).put(SRC_EDIT_PTS, geo()).put(SRC_MON, geo(cluster)).put(SRC_SEL, geo()).put(SRC_LOC, geo())
             .put(SRC_PLAN, geo()).put(SRC_PLAN_PTS, geo()).put(SRC_TRACK, geo()).put(SRC_PIN, geo())
-            .put(SRC_PLACES, geo()).put(SRC_PLACE_SEL, geo()).put(SRC_ZONES, geo()).put(SRC_ZONE_PTS, geo())
+            .put(SRC_PLACES, geo()).put(SRC_PLACE_SEL, geo()).put(SRC_ZONES, geo()).put(SRC_ZONE_PTS, geo()).put(SRC_MEASURE, geo()).put(SRC_MEASURE_PTS, geo())
 
         // Қорғау аймақтары: ескерткіш аумағы — жартылай мөлдір жасыл, аймақтар — түсті шекара (desktop-тағы түстер)
         layers.put(JSONObject().put("id", "zones-fill").put("type", "fill").put("source", SRC_ZONES).put("filter", arr("==", arr("get", "k"), 0))
@@ -92,6 +95,13 @@ object StyleBuilder {
             .put("paint", JSONObject().put("line-color", "#FFFFFF").put("line-width", 4.5).put("line-opacity", 0.7)))
         layers.put(JSONObject().put("id", "zones-line").put("type", "line").put("source", SRC_ZONES)
             .put("paint", JSONObject().put("line-color", arr("get", "color")).put("line-width", 2.5)))
+        // Өлшемдер: қара астар + ақ үзік сызық (desktop-тағыдай), нүктелер — ақ дөңгелек
+        layers.put(JSONObject().put("id", "measure-casing").put("type", "line").put("source", SRC_MEASURE)
+            .put("paint", JSONObject().put("line-color", "#000000").put("line-width", 5).put("line-opacity", 0.6)))
+        layers.put(JSONObject().put("id", "measure-line").put("type", "line").put("source", SRC_MEASURE)
+            .put("paint", JSONObject().put("line-color", "#FFFFFF").put("line-width", 2.5).put("line-dasharray", arr(3, 2))))
+        layers.put(JSONObject().put("id", "measure-pts").put("type", "circle").put("source", SRC_MEASURE_PTS)
+            .put("paint", JSONObject().put("circle-radius", 5).put("circle-color", "#FFFFFF").put("circle-stroke-color", "#111111").put("circle-stroke-width", 2)))
         // Шекара нүктелері — нөмірлі белгілер (тізімдегі нөмірмен бірдей; сүйреп жылжытуға болады)
         layers.put(JSONObject().put("id", "zone-pts").put("type", "symbol").put("source", SRC_ZONE_PTS)
             .put("layout", JSONObject().put("icon-image", arr("get", "icon")).put("icon-allow-overlap", true).put("icon-ignore-placement", true)))

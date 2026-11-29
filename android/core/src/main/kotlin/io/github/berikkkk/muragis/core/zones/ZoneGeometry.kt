@@ -297,6 +297,12 @@ object ZoneGeometry {
         return (0 until maxOf(0, m)).map { i -> val a = p[i]; val b = p[(i + 1) % n]; Side(i, bearing(a, b), distM(a, b)) }
     }
 
+    /** Циркуль: [c] центрлі, [r] метр радиусты шеңбердің нүктелері (жергілікті метрлік проекцияда — сызғышпен бірдей есеп). */
+    fun circleRing(c: LatLon, r: Double, n: Int = 128): List<LatLon> {
+        val pr = Proj(listOf(c))
+        return (0 until n).map { i -> val t = 2 * PI * i / n; pr.inv(Pt(r * sin(t), r * cos(t))) }
+    }
+
     /** Тіктөртбұрыштың 4 бұрышы: 1→2 — [az] бағытында [l] метр, 2→3 — az+90° бағытында [w] метр; [fromP1] — [origin] 1-нүкте (әйтпесе ортасы). */
     fun rectangle(origin: LatLon, l: Double, w: Double, az: Double, fromP1: Boolean): List<LatLon> {
         val pr = Proj(listOf(origin))
