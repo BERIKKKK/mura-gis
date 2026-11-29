@@ -90,7 +90,7 @@ fun ZonesPanel(zvm: ZonesViewModel, vm: MainViewModel, controller: MapController
     ChromeTheme {
         Surface(color = Chrome.bg, contentColor = Chrome.fg, modifier = modifier) {
             when (page) {
-                ZonePage.LIST -> ZoneList(zvm, vm, controller)
+                ZonePage.LIST -> ZoneList(zvm, vm, controller, act)
                 ZonePage.EDIT -> ZoneEditor(zvm, vm, controller, act)
                 null -> {}
             }
@@ -112,7 +112,7 @@ private fun PanelHeader(title: String, onBack: (() -> Unit)?, onClose: () -> Uni
 /* ======================= Тізім ======================= */
 
 @Composable
-private fun ZoneList(zvm: ZonesViewModel, vm: MainViewModel, controller: MapController) {
+private fun ZoneList(zvm: ZonesViewModel, vm: MainViewModel, controller: MapController, act: MainActivity) {
     val saved by zvm.saved.collectAsState()
     val prefs by vm.prefs.collectAsState()
     var q by rememberSaveable { mutableStateOf("") }
@@ -127,6 +127,7 @@ private fun ZoneList(zvm: ZonesViewModel, vm: MainViewModel, controller: MapCont
                 BigButton(stringResource(R.string.zone_new), Modifier.weight(1f), primary = true, icon = { Icon(Icons.Filled.Add, null) }) { zvm.newZone() }
                 BigButton(stringResource(R.string.import_data), Modifier.weight(1f)) { open.launch(arrayOf("application/geo+json", "application/json", "*/*")) }
             }
+            TextButton(onClick = { act.decrees.openManager() }) { Text(stringResource(R.string.dm_title)) }
             ChromeSearch(q, { q = it }, stringResource(R.string.zone_search), Modifier.padding(top = 10.dp))
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -229,7 +230,7 @@ private fun ZoneEditor(zvm: ZonesViewModel, vm: MainViewModel, controller: MapCo
 
             // ---------- Мәліметтер ----------
             ChromeLabel(stringResource(R.string.zone_details))
-            ZoneFields(zvm, d)
+            ZoneFields(zvm, d, act.decrees)
 
             // ---------- Ескерткішпен байланыс ----------
             ChromeLabel(stringResource(R.string.zone_mark))
@@ -307,7 +308,7 @@ private fun ZoneResult(result: ZoneGeometry.Outcome?, legal: ZoneLegal.Check?, d
 }
 
 @Composable
-private fun ZoneFields(zvm: ZonesViewModel, d: ZoneDraft) {
+private fun ZoneFields(zvm: ZonesViewModel, d: ZoneDraft, dvm: DecreesViewModel) {
     @Composable
     fun field(k: String, label: Int, multi: Boolean = false) {
         OutlinedTextField(d.f(k), { zvm.setField(k, it) }, label = { Text(stringResource(label)) }, singleLine = !multi, minLines = if (multi) 3 else 1,
@@ -323,6 +324,11 @@ private fun ZoneFields(zvm: ZonesViewModel, d: ZoneDraft) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         pair("name", R.string.zone_f_name)
+        // Ресми тізімнен (кіріктірілген атау сәйкестендіргіш, zone.suggest): шекараның ортасы бойынша да
+        val c = d.pts.takeIf { it.size >= 3 }?.let { p -> p.sumOf { it.lat } / p.size to p.sumOf { it.lon } / p.size }
+        DecreeSuggestBox(dvm, DecreeQuery(d.f("name"), d.f("name_ru"), d.f("district"), d.f("oblast"), c?.first, c?.second)) { f ->
+            for (k in listOf("name", "name_ru", "period", "period_ru", "place", "place_ru", "district", "oblast", "type")) f[k]?.takeIf { it.isNotBlank() }?.let { zvm.setField(k, it) }
+        }
         pair("gen", R.string.zone_f_gen)
         pair("period", R.string.zone_f_period)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

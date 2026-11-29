@@ -309,6 +309,26 @@ fun MonumentEditorDialog(vm: MainViewModel, initial: Monument, controller: MapCo
                     singleLine = lines == 1, minLines = lines, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).bringIntoViewOnFocus().then(extra))
             }
             loc(R.string.f_name, m.name, { m = m.copy(name = it) })
+            // Планшет: ресми тізімнен (кіріктірілген атау сәйкестендіргіш, mark.suggest) — атауы, мерзімі, орны екі тілде, түрі, санаты, ауданы
+            if (isTablet()) {
+                val pp = parsed as? Coords.Pair.Ok
+                DecreeSuggestBox(act.decrees, DecreeQuery(m.name.kk, m.name.ru, m.district.kk.ifBlank { m.district.ru }, m.oblast.kk.ifBlank { m.oblast.ru }, pp?.lat, pp?.lon)) { f ->
+                    fun v(k: String) = f[k]?.takeIf { it.isNotBlank() }
+                    var x = m
+                    if (v("name") != null || v("name_ru") != null) x = x.copy(name = Localized(v("name") ?: x.name.kk, v("name_ru") ?: x.name.ru))
+                    if (v("period") != null || v("period_ru") != null) x = x.copy(period = Localized(v("period") ?: x.period.kk, v("period_ru") ?: x.period.ru))
+                    if (v("place") != null || v("place_ru") != null) x = x.copy(place = Localized(v("place") ?: x.place.kk, v("place_ru") ?: x.place.ru))
+                    v("type")?.let { t -> MonumentType.entries.firstOrNull { it.code == t }?.let { x = x.copy(type = it) } }
+                    v("category")?.let { c -> Category.entries.firstOrNull { it.code == c }?.let { x = x.copy(category = it) } }
+                    val region = v("oblast")?.let { o -> io.github.berikkkk.muragis.core.model.Regions.find(o) }
+                    v("oblast")?.let { o -> x = x.copy(oblast = region?.name ?: Localized(o, x.oblast.ru)) }
+                    if (v("district") != null || v("district_ru") != null) {
+                        val u = io.github.berikkkk.muragis.core.model.Regions.findUnit(region ?: io.github.berikkkk.muragis.core.model.Regions.find(x.oblast.kk), v("district"))
+                        x = x.copy(district = u?.name ?: Localized(v("district") ?: x.district.kk, v("district_ru") ?: x.district.ru))
+                    }
+                    m = x
+                }
+            }
             var periodFocused by remember { mutableStateOf(false) }
             loc(R.string.f_period, m.period, { m = m.copy(period = it); periodLang = tab },
                 extra = Modifier.onFocusChanged { f -> if (periodFocused && !f.isFocused) m = synced(m); periodFocused = f.isFocused })

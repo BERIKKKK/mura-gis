@@ -258,6 +258,9 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
     }
     LaunchedEffect(mapReady) { if (mapReady) zvm.focus.collect { controller.fit(it, 96) } }
     LaunchedEffect(Unit) {
+        act.decrees.messages.collect { m -> snack.showSnackbar(ctx.getString(m.res, *m.args.toTypedArray())) }
+    }
+    LaunchedEffect(Unit) {
         zvm.messages.collect { m -> snack.showSnackbar(ctx.getString(m.res, *m.args.toTypedArray())) }
     }
     // Қорғау аймағы картада: панель ашық тұрғанда — ағымдағы аймақ (шекара нүктелері және есептелген аймақтар)
@@ -451,6 +454,9 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
     pending?.let { PendingPointsDialog(vm, it) }
     val report by vm.mapImport.collectAsState()
     report?.let { MapImportReportDialog(vm, it, controller) }
+    // Қаулылар — атау сәйкестендіру (планшет)
+    val decreesOpen by act.decrees.open.collectAsState()
+    if (tablet && decreesOpen) ChromeTheme { DecreesDialog(act.decrees) }
 }
 
 /** Картаның ортасындағы нысана (нүктені дәл қою үшін картаны жылжытады). */

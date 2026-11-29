@@ -19,6 +19,8 @@ class MainActivity : AppCompatActivity() {
     private val vm: MainViewModel by viewModels()
     /** «Қорғау аймағы» модулі — тек планшет режимінде көрсетіледі (ui/Tablet.kt). */
     val zones: ZonesViewModel by viewModels()
+    /** Кіріктірілген «Атау сәйкестендіргіш» (decree-matcher плагинінің функционалы) — тек планшет. */
+    val decrees: DecreesViewModel by viewModels()
     private lateinit var mapView: MapView
     private var afterLocationGrant: (() -> Unit)? = null
 

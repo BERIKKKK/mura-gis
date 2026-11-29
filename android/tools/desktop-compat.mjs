@@ -10,6 +10,8 @@
 //   node desktop-compat.mjs zones <file.json>        — src/qorgau/app.js: computeZones, checkLegal, legalDistance, parseZonesGeojson
 //                                                       ({ cases: [{ pts, dists, custom, method, f }], geojson: [...] } → нәтижелер)
 //   node desktop-compat.mjs nipd <file.json>         — plugin-sdk/lib (attrs.js map/validate, geo.js orient/validate): НИПД экспорты
+//   node desktop-compat.mjs decree [polyfill]        — кіріктірілген атау сәйкестендіргіш (assets/decree/bridge.js) плагиннің өзімен
+//                                                       (plugin-sdk/tools/run.mjs) бірдей сақтайды және ұсынады; polyfill — DecompressionStream-сіз
 //   node desktop-compat.mjs zones-gpkg <file> [write] — main/gpkg.js + main/store.js: zones қабатын оқу (Store.clean тексерісімен) не жазу
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -162,6 +164,56 @@ if (cmd === 'read-gpkg') {
     return { record: rec, errors: v.errors.map(e => e.field + ': ' + e.message), ring, gerr: gv ? gv.errors : null };
   });
   process.stdout.write(JSON.stringify(out));
+} else if (cmd === 'decree') {
+  const fs = require('node:fs'), os = require('node:os'), zlib = require('node:zlib'), vm = require('node:vm');
+  const assets = path.join(repo, 'android', 'app', 'src', 'main', 'assets', 'decree');
+  const { makeDocx, makePdf } = require(path.join(repo, 'scripts', 'fixtures', 'decree-fixture.cjs'));
+  const kk = makeDocx(), ru = makePdf();
+  // Android-тағы орта: assets/decree скрипттері бір контексте (WebView-дағыдай), MuraAndroid — Kotlin көпірінің орнында
+  const usePoly = file === 'polyfill';
+  const ctx = { atob, btoa, TextDecoder, Uint8Array, Map, Set, Promise, setTimeout, performance, console, String, Number, Math, JSON, Array, Object, RegExp, Error, TypeError, Date, isFinite, parseInt, parseFloat };
+  if (!usePoly) ctx.DecompressionStream = DecompressionStream;
+  const inflates = [];
+  let filesB64 = [];
+  ctx.MuraAndroid = {
+    file: i => filesB64[i],
+    inflate: (b64, fmt) => { inflates.push(fmt); const b = Buffer.from(b64, 'base64'); try { return (fmt === 'deflate-raw' ? zlib.inflateRawSync(b, { finishFlush: zlib.constants.Z_SYNC_FLUSH }) : zlib.inflateSync(b, { finishFlush: zlib.constants.Z_SYNC_FLUSH })).toString('base64'); } catch (e) { return '!'; } },
+    done: (id, json) => { ctx.__out = JSON.parse(json); },
+  };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  for (const f of ['inflate-polyfill.js', 'files.js', 'decree.js', 'match.js', 'bridge.js']) vm.runInContext(fs.readFileSync(path.join(assets, f), 'utf8'), ctx, { filename: f });
+  const call = async (fn, args) => { ctx.__out = null; await ctx.MuraDecree.call(1, fn, JSON.stringify(args)); return ctx.__out; };
+  filesB64 = [kk.toString('base64'), ru.toString('base64')];
+  const an = await call('analyze', { names: ['q306.kaz.docx', 'q306.rus.pdf'] });
+  const one = await (async () => { filesB64 = [kk.toString('base64')]; return call('analyze', { names: ['q306.kaz.docx'] }); })();
+  // Плагиннің өзі (SDK тестілеу құралы): сол екі файлды жүктеп сақтайды
+  const { run } = await import(pathToFileURL(path.join(repo, 'plugin-sdk', 'tools', 'run.mjs')).href);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mura-dm-'));
+  const kf = path.join(tmp, 'q306.kaz.docx'), rf = path.join(tmp, 'q306.rus.pdf');
+  fs.writeFileSync(kf, kk); fs.writeFileSync(rf, ru);
+  const DM = path.join(repo, 'plugin-sdk', 'examples', 'decree-matcher');
+  const fx = o => ({ lang: 'kk', storage: {}, layers: {}, answers: { dialog: 'primary' }, ...o });
+  const r = await run({ dir: DM, command: 'manage', fixture: fx({ files: [kf, rf], answers: { panel: ['load'], dialog: 'primary', values: { exp_r7334: 2 } } }), out: path.join(tmp, 'o1'), quiet: true });
+  const plugin = { rec: r.storage['d:r7334'], index: (r.storage.index || []).map(({ loadedAt, ...x }) => x) };
+  // Ұсыныстар: бірдей сұраулар плагинге (mark.suggest) және көпірге
+  await call('load', { list: [an.ready[0].rec] });
+  await call('places', { list: [{ name: 'Қос-Естек', name_ru: 'Кос-Истек', lat: 50, lon: 57 }] });
+  const qs = [
+    { name: 'Тест-3 қорғаны', district: 'Тест ауданы', oblast: 'Ақтөбе облысы', lat: 50.2, lon: 57.3 },
+    { name: 'Айтпайка', district: 'Тест ауданы', oblast: 'Ақтөбе облысы' },
+    { name: 'Тест-3', oblast: 'Түркістан облысы' },
+    { name: '', lat: 49.973, lon: 57.0 },
+  ];
+  const sugBridge = [], sugPlugin = [];
+  for (const q of qs) {
+    sugBridge.push(await call('suggest', { q, limit: 6 }));
+    const sel = { layer: 'marks', id: null, saved: false, lat: q.lat ?? null, lon: q.lon ?? null, fields: { name: q.name, district: q.district || '', oblast: q.oblast || '' } };
+    const layers = { places: [{ id: 'p1', name: 'Қос-Естек', name_ru: 'Кос-Истек', kind: 'village', lat: 50, lon: 57 }] };
+    const s = await run({ dir: DM, command: 'suggest', fixture: fx({ storage: r.storage, selection: sel, layers }), out: path.join(tmp, 'o' + sugPlugin.length + 2), quiet: true });
+    sugPlugin.push((s.result.items || []).map(it => ({ title: it.title, fields: it.fields })));
+  }
+  process.stdout.write(JSON.stringify({ bridge: { ready: an.ready.map(x => ({ rec: x.rec, index: x.index, warn: x.warn, expected: x.expected })), errors: an.errors }, one, plugin, sugBridge, sugPlugin, inflates }));
 } else if (cmd === 'zones-gpkg') {
   const { Project } = require(path.join(repo, 'main', 'gpkg.js'));
   const { Store } = require(path.join(repo, 'main', 'store.js'));
