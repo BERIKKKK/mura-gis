@@ -153,6 +153,8 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
             override fun onBearing(bearing: Double) { if (abs(bearing.toFloat() - bearingState.floatValue) > 0.5f || bearing == 0.0) bearingState.floatValue = bearing.toFloat() }
             override fun onPinTap() = vm.openSheet(Sheet.Pin)
             override fun capturesTaps() = zoneTaps()
+            override fun canDragZoneVertices() = tabletState.value && zvm.page.value == ZonePage.EDIT && vm.edit.value == null && vm.pick.value == null
+            override fun onZoneVertexMoved(index: Int, lat: Double, lon: Double) = zvm.movePoint(index, lat, lon)
             /** Қорғау аймағының нүктелерін қою режимі (планшет). */
             private fun zoneTaps() = tabletState.value && zvm.page.value == ZonePage.EDIT && zvm.addMode.value && vm.edit.value == null && vm.pick.value == null
         })

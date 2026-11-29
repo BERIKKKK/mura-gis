@@ -92,10 +92,9 @@ object StyleBuilder {
             .put("paint", JSONObject().put("line-color", "#FFFFFF").put("line-width", 4.5).put("line-opacity", 0.7)))
         layers.put(JSONObject().put("id", "zones-line").put("type", "line").put("source", SRC_ZONES)
             .put("paint", JSONObject().put("line-color", arr("get", "color")).put("line-width", 2.5)))
-        layers.put(JSONObject().put("id", "zone-pts").put("type", "circle").put("source", SRC_ZONE_PTS)
-            .put("paint", JSONObject().put("circle-radius", arr("case", arr("==", arr("get", "first"), 1), 7, 5))
-                .put("circle-color", arr("case", arr("==", arr("get", "first"), 1), "#D9480F", "#1f9d3a"))
-                .put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2)))
+        // Шекара нүктелері — нөмірлі белгілер (тізімдегі нөмірмен бірдей; сүйреп жылжытуға болады)
+        layers.put(JSONObject().put("id", "zone-pts").put("type", "symbol").put("source", SRC_ZONE_PTS)
+            .put("layout", JSONObject().put("icon-image", arr("get", "icon")).put("icon-allow-overlap", true).put("icon-ignore-placement", true)))
 
         // Маршруттар: түсі — көлік түрі бойынша; таңдалғаны қалыңырақ
         layers.put(JSONObject().put("id", "routes-casing").put("type", "line").put("source", SRC_ROUTES)

@@ -32,8 +32,9 @@
 | 2 | Қорғау аймағы: аумақ нүктелері, аймақтарды есептеу, № 86 бұйрық ережелері, заңға сәйкестік, сақтау, `.gpkg` `zones` қабаты, GeoJSON экспорт/импорт | ✔ негізі (`core/zones/`) |
 | 2а | Кіріктірілген: **НИПД GeoJSON экспорты** (`nipd-exporter` плагинінен) | ✔ |
 | 2б | Қорғау аймағының құжаттары: DOCX (сызба суретімен), PNG сызба, бірнеше ескерткіштің біріктірілген құжаты | келесі |
-| 2в | Кіріктірілген: **қаулымен атау сәйкестендіру** (`decree-matcher`): DOCX талдау, кейін мәтіні бар PDF | келесі |
-| 2г | Өлшеу құралдары (азимут, сызғыш, циркуль), дәл өлшемді тіктөртбұрыш, белгілермен синхрондау | келесі |
+| 2в | Кіріктірілген: **қаулымен атау сәйкестендіру** (`decree-matcher`): DOCX және мәтіні бар PDF, «Ресми тізімнен» ұсыныстары (ескерткіш терезесі, қорғау аймағы) | ✔ |
+| 2г | Шекара нүктелерін картада сүйреп жылжыту | ✔ |
+| 2д | Өлшеу құралдары (азимут, сызғыш, циркуль), дәл өлшемді тіктөртбұрыш, белгілермен синхрондау | келесі |
 | 3 | Жоспар: 1-кезең (қорғандар), 2–3 кезең, импорт (CRS/TIN), парақ | келесі |
 | 4 | Аймақтарды/жоспарларды синхрондау — desktop-та да синхрондалмайды; қосылса `engine.js` және `SyncEngine.kt` бірге | шешім керек |
 
@@ -46,8 +47,11 @@
 | `main/gpkg.js` → `zones` қабаты (бағандар + `props` — толық жазба) | `core/gpkg/MuraProject.kt` → `writeZones` / `readZones` | `ZonesCompatTest` |
 | `src/qorgau/app.js` → `geojson()` (аймақтар экспорты), `parseZonesGeojson()` (импорт) | `core/zones/ZoneGeoJson.kt` | `ZonesCompatTest` |
 | `plugin-sdk/examples/nipd-exporter` + `config/nipd-schema.json` | `core/zones/NipdExport.kt` (схема — `app/src/main/assets/nipd/nipd-schema.json`, көшірме) | `NipdExportTest` |
+| `plugin-sdk/examples/decree-matcher` (`lib/files.js`, `decree.js`, `match.js` + `main.js`-тегі жүктеу/ұсыныс) | `app/src/main/assets/decree/` — талдағыштардың **өзгертілмеген көшірмесі** + `bridge.js`; жасырын WebView-да орындалады (`decree/DecreeEngine.kt`), сақтау — `decree/DecreeStore.kt` (плагиндегі пішім) | `DecreeCompatTest` ↔ `desktop-compat.mjs decree` (плагиннің өзімен: сақталатын жазба, ұсыныстар; DecompressionStream-сіз де) |
 
 Ереже: desktop-тағы есептеу логикасы өзгерсе — Kotlin көшірмесі де (және керісінше); кросс-тест екеуін салыстырады.
+`decree-matcher/lib/*.js` өзгерсе — `cp plugin-sdk/examples/decree-matcher/lib/*.js android/app/src/main/assets/decree/`
+(`DecreeCompatTest.assetCopiesMatchPlugin` ескі көшірмеде құлайды). Ортақ JS тек WebView-да, желісіз және файлдық қатынассыз орындалады.
 Android жасаған `zones` жазбасы desktop-та ашылып, `Store.clean`-нен өтуі керек.
 
 ## Деректер

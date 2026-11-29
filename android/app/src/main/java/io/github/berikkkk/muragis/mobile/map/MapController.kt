@@ -52,6 +52,10 @@ interface MapEvents {
     /** Картаның бұрылу бұрышы өзгерді (компас батырмасы үшін), градус. */
     fun onBearing(bearing: Double) {}
     fun onPinTap() {}
+    /** Қорғау аймағының шекара нүктесі сүйреліп жылжытылды (планшет). */
+    fun onZoneVertexMoved(index: Int, lat: Double, lon: Double) {}
+    /** Қорғау аймағының нүктелерін сүйреуге бола ма (өңдеу беті ашық). */
+    fun canDragZoneVertices(): Boolean = false
     /** true — картаның әр басуы тікелей [onMapTap]-қа (мыс. қорғау аймағының нүктелерін қою режимі; белгілер басылмайды). */
     fun capturesTaps(): Boolean = false
 }
@@ -124,7 +128,7 @@ class MapController(private val ctx: Context, val view: MapView, private val eve
             for (n in 2..99) s.addImage("cl-$n", SymbolIcons.cluster(n.toString(), cs))
             s.addImage("cl-100", SymbolIcons.cluster("99+", cs))
             s.addImage("cl-1k", SymbolIcons.cluster("999+", cs))
-            ensureVertexImages(editPoints.size)
+            ensureVertexImages(maxOf(editPoints.size, zoneVertices.size))
             val ps = (30 * density).toInt()
             s.addImage("loc-arrow", SymbolIcons.arrow((30 * density).toInt()))
             s.addImage("loc-cone", SymbolIcons.cone((96 * density).toInt()))
@@ -275,6 +279,17 @@ class MapController(private val ctx: Context, val view: MapView, private val eve
      * [vertices] — ескерткіш шекарасының нүктелері (бірінші нүкте ерекшеленеді; есептелмесе де көрінеді).
      */
     fun setZones(rings: List<List<LatLon>>, colors: List<String>, vertices: List<LatLon>) {
+        zoneRings = rings; zoneColors = colors
+        zoneVertices = vertices
+        pushZones(rings, colors, vertices)
+    }
+    private var zoneRings: List<List<LatLon>> = emptyList()
+    private var zoneColors: List<String> = emptyList()
+    private var zoneVertices: List<LatLon> = emptyList()
+    private var zoneDrag = -1
+
+    private fun pushZones(rings: List<List<LatLon>>, colors: List<String>, vertices: List<LatLon>) {
+        ensureVertexImages(vertices.size)
         val f = JSONArray()
         rings.forEachIndexed { k, r ->
             if (r.size < 3) return@forEachIndexed
@@ -285,7 +300,8 @@ class MapController(private val ctx: Context, val view: MapView, private val eve
         // Аймақ есептелмесе — енгізілген нүктелер сызықпен қосылады
         if (rings.isEmpty() && vertices.size >= 2) f.put(line(vertices, JSONObject().put("k", 0).put("color", "#1f9d3a")))
         push(StyleBuilder.SRC_ZONES, fc(f))
-        push(StyleBuilder.SRC_ZONE_PTS, fc(JSONArray().apply { vertices.forEachIndexed { i, p -> put(point(p.lon, p.lat, JSONObject().put("first", if (i == 0) 1 else 0))) } }))
+        // 1-нүкте — көк (жұмыс үстеліндегі нөмірлеудің басы), қалғаны — қызғылт сары, нөмірімен
+        push(StyleBuilder.SRC_ZONE_PTS, fc(JSONArray().apply { vertices.forEachIndexed { i, p -> put(point(p.lon, p.lat, JSONObject().put("icon", (if (i == 0 || i == zoneDrag) "vs-" else "v-") + (i + 1)))) } }))
     }
 
     fun setTrack(pts: List<LatLon>) {
@@ -340,6 +356,18 @@ class MapController(private val ctx: Context, val view: MapView, private val eve
         return best
     }
 
+    private fun nearestZoneVertex(sp: PointF): Int {
+        val m = map ?: return -1
+        var best = -1
+        var bd = 24 * density
+        zoneVertices.forEachIndexed { i, p ->
+            val q = m.projection.toScreenLocation(LatLng(p.lat, p.lon))
+            val d = hypot(q.x - sp.x, q.y - sp.y)
+            if (d < bd) { bd = d; best = i }
+        }
+        return best
+    }
+
     private var downX = 0f
     private var downY = 0f
     private var dragMoved = false
@@ -356,10 +384,22 @@ class MapController(private val ctx: Context, val view: MapView, private val eve
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dragIndex = if (events.isEditingRoute() && e.pointerCount == 1) nearestVertex(PointF(e.x, e.y)) else -1
+                    zoneDrag = if (dragIndex < 0 && events.canDragZoneVertices() && e.pointerCount == 1) nearestZoneVertex(PointF(e.x, e.y)) else -1
                     downX = e.x; downY = e.y; dragMoved = false
-                    dragIndex >= 0
+                    dragIndex >= 0 || zoneDrag >= 0
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (zoneDrag >= 0) {
+                        if (!dragMoved && hypot(e.x - downX, e.y - downY) < slop) return@setOnTouchListener true
+                        dragMoved = true
+                        val ll = m.projection.fromScreenLocation(PointF(e.x, e.y))
+                        if (zoneDrag < zoneVertices.size) {
+                            zoneVertices = zoneVertices.toMutableList().also { it[zoneDrag] = LatLon(ll.latitude, ll.longitude) }
+                            // Сүйреп жатқанда — тек шекара (аймақтар қайта есептелмейді)
+                            pushZones(emptyList(), zoneColors, zoneVertices)
+                        }
+                        return@setOnTouchListener true
+                    }
                     if (dragIndex < 0) return@setOnTouchListener false
                     if (!dragMoved && hypot(e.x - downX, e.y - downY) < slop) return@setOnTouchListener true
                     dragMoved = true
@@ -372,6 +412,13 @@ class MapController(private val ctx: Context, val view: MapView, private val eve
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    val z = zoneDrag
+                    if (z >= 0) {
+                        zoneDrag = -1
+                        if (dragMoved && z < zoneVertices.size) zoneVertices[z].let { events.onZoneVertexMoved(z, it.lat, it.lon) }
+                        else pushZones(zoneRings, zoneColors, zoneVertices)
+                        return@setOnTouchListener true
+                    }
                     val i = dragIndex
                     dragIndex = -1
                     if (i < 0) return@setOnTouchListener false
@@ -381,7 +428,8 @@ class MapController(private val ctx: Context, val view: MapView, private val eve
                     true
                 }
                 MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
-                    val was = dragIndex >= 0
+                    val was = dragIndex >= 0 || zoneDrag >= 0
+                    if (zoneDrag >= 0) { zoneDrag = -1; pushZones(zoneRings, zoneColors, zoneVertices) }
                     dragIndex = -1
                     was
                 }
