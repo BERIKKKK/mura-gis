@@ -406,6 +406,18 @@ class LocalStore(val db: SqlDb, private val user: String = "") {
         return rec
     }
 
+    /** Жағдаят белгісін сақтау (PlansStore.saveFeature). */
+    fun savePlanFeature(raw: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonObject {
+        val f = PlanData.cleanFeature(raw)
+        val id = PlanData.s(raw, "id")
+        val old = if (id.isNotEmpty()) planFeatures().firstOrNull { PlanData.s(it, "id") == id } else null
+        val rec = PlanData.record(f, id, old, Ids.now(), user)
+        db.tx { writePlanRow("plan_features", rec) }
+        return rec
+    }
+
+    fun deletePlanFeature(id: String) { db.exec("UPDATE plan_features SET deleted = 1, updated_at = ? WHERE id = ?", listOf(Ids.now(), id)) }
+
     /** Жоба файлынан (.gpkg): id бірдей болса — жаңасы (updated_at) қалады; жазбалар тексерілмейді (ескілері де сақталады). */
     fun importPlanData(table: String, list: List<kotlinx.serialization.json.JsonObject>): ImportResult {
         require(table in PLAN_TABLES)

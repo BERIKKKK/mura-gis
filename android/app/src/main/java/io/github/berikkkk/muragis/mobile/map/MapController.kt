@@ -299,6 +299,18 @@ class MapController(private val ctx: Context, val view: MapView, private val eve
         }))
     }
 
+    /** «Жоспар» жағдаят белгілері: [areas] — тұйық контурлар, [lines] — сызықтар, [points] — нүктелер (таңдалғаны ма). */
+    fun setPlanFeatures(areas: List<Pair<List<LatLon>, Boolean>>, lines: List<Pair<List<LatLon>, Boolean>>, points: List<Pair<LatLon, Boolean>>) {
+        val f = JSONArray()
+        areas.filter { it.first.size >= 3 }.forEach { (r, sel) ->
+            val c = JSONArray(r.map { JSONArray(listOf(it.lon, it.lat)) }).apply { put(JSONArray(listOf(r[0].lon, r[0].lat))) }
+            f.put(JSONObject().put("type", "Feature").put("properties", JSONObject().put("sel", if (sel) 1 else 0)).put("geometry", JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(c))))
+        }
+        lines.filter { it.first.size >= 2 }.forEach { (l, sel) -> f.put(line(l, JSONObject().put("sel", if (sel) 1 else 0))) }
+        push(StyleBuilder.SRC_PJF, fc(f))
+        push(StyleBuilder.SRC_PJF_PTS, fc(JSONArray().apply { points.forEach { (p, sel) -> put(point(p.lon, p.lat, JSONObject().put("sel", if (sel) 1 else 0))) } }))
+    }
+
     /** Өлшеу құралдары: сызықтар (сызғыш, циркуль шеңбері мен радиусы) және нүктелер. */
     fun setMeasures(lines: List<List<LatLon>>, points: List<LatLon>) {
         push(StyleBuilder.SRC_MEASURE, fc(JSONArray().apply { lines.filter { it.size >= 2 }.forEach { put(line(it, JSONObject())) } }))

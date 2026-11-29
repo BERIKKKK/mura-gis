@@ -159,7 +159,7 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
             override fun onPinTap() = vm.openSheet(Sheet.Pin)
             override fun capturesTaps() = zoneTaps() || planTaps()
             /** «Жоспар»: тірек нүктесін не еркін контурдың төбесін қою режимі (планшет). */
-            private fun planTaps() = tabletState.value && pvm.page.value == ZhosparPage.EDIT && pvm.tap.value != ZhosparTap.NONE && vm.edit.value == null && vm.pick.value == null
+            private fun planTaps() = tabletState.value && (pvm.page.value == ZhosparPage.EDIT || pvm.page.value == ZhosparPage.FEAT) && pvm.tap.value != ZhosparTap.NONE && vm.edit.value == null && vm.pick.value == null
             // Өлшеу кезінде нүктелер сүйретілмейді — басу оларға магниттеледі
             override fun canDragZoneVertices() = tabletState.value && zvm.page.value == ZonePage.EDIT && zvm.tool.value == ZoneTool.POINTS &&
                 vm.edit.value == null && vm.pick.value == null
@@ -292,6 +292,30 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
             controller.setPlanObjects(rings, pts, draftLine)
         } else controller.setPlanObjects(emptyList(), emptyList(), emptyList())
     }
+    // Жағдаят белгілері (өңделіп жатқаны — көк)
+    val pfeatures by pvm.features.collectAsState()
+    val pfdraft by pvm.fdraft.collectAsState()
+    LaunchedEffect(mapReady, tablet, ppage, pfeatures, pfdraft) {
+        if (!mapReady) return@LaunchedEffect
+        if (tablet && ppage != null && ppage != ZhosparPage.PICK) {
+            val PD = io.github.berikkkk.muragis.core.plan.PlanData
+            val selId = pfdraft?.let { PD.s(it, "id") }
+            val areas = ArrayList<Pair<List<LatLon>, Boolean>>(); val lines = ArrayList<Pair<List<LatLon>, Boolean>>(); val pts = ArrayList<Pair<LatLon, Boolean>>()
+            for (f in pfeatures.filter { PD.s(it, "id") != selId } + listOfNotNull(pfdraft)) {
+                val sel = f === pfdraft
+                val ring = (f["pts"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { e -> (e as? kotlinx.serialization.json.JsonArray)?.let { a ->
+                    val la = (a.getOrNull(0) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull(); val lo = (a.getOrNull(1) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
+                    if (la != null && lo != null) LatLon(la, lo) else null } } ?: emptyList()
+                when (pvm.featCat(PD.s(f, "kind"))) {
+                    "area" -> if (ring.size >= 3) areas += ring to sel else if (ring.size == 2) lines += ring to sel
+                    "line" -> lines += ring to sel
+                    else -> pvm.point(f)?.let { pts += it to sel }
+                }
+                if (sel) ring.forEach { pts += it to true }
+            }
+            controller.setPlanFeatures(areas, lines, pts)
+        } else controller.setPlanFeatures(emptyList(), emptyList(), emptyList())
+    }
     // Өлшемдер картада (тек өңдеу беті ашық тұрғанда)
     val zmeasures by zvm.measures.collectAsState()
     val zpending by zvm.pending.collectAsState()
@@ -339,6 +363,7 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
         when {
             pvm.tap.value != ZhosparTap.NONE -> pvm.setTap(ZhosparTap.NONE)
             ppage == ZhosparPage.EDIT -> pvm.cancelEdit()
+            ppage == ZhosparPage.FEAT -> pvm.cancelFeature()
             else -> pvm.close()
         }
     }

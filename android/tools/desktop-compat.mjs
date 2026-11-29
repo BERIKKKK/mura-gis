@@ -292,6 +292,7 @@ if (cmd === 'read-gpkg') {
   process.stdout.write(JSON.stringify({
     objects: inp.objects.map(d => run(P.cleanObject, d)),
     plans: inp.plans.map(d => run(P.cleanPlan, d)),
+    features: (inp.features || []).map(d => run(P.cleanFeature, d)),
     rings: inp.rings.map(r => G.ring(r)),
   }));
 } else if (cmd === 'plan-gpkg') {

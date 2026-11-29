@@ -89,6 +89,7 @@ fun ZhosparPanel(pvm: ZhosparViewModel, vm: MainViewModel, controller: MapContro
                 ZhosparPage.PICK -> ZhosparPick(pvm, vm)
                 ZhosparPage.LIST -> ZhosparList(pvm, vm, act)
                 ZhosparPage.EDIT -> ZhosparEditor(pvm, vm, act)
+                ZhosparPage.FEAT -> FeatEditor(pvm, vm)
                 null -> {}
             }
         }
@@ -149,7 +150,21 @@ private fun ZhosparList(pvm: ZhosparViewModel, vm: MainViewModel, act: MainActiv
                     PlanData.s(o, if (ru) "name_ru" else "name").let { if (it.isNotBlank()) " «$it»" else "" },
                     zhosparSize(o).ifBlank { stringResource(R.string.plan_only_point) }, Modifier.padding(bottom = 6.dp)) { pvm.edit(o) }
             }
-            if (features.isNotEmpty()) Text(stringResource(R.string.plan_features_kept, features.size), color = Chrome.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            ChromeLabel(stringResource(R.string.plan_feats, features.size))
+            var newKind by rememberSaveable { mutableStateOf("track") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    Dropdown(stringResource(R.string.plan_feat_kind), newKind, PlanData.FEAT_LABELS.map { it.v }, { PlanData.label(PlanData.FEAT_LABELS, it, ru) }, { newKind = it }, Modifier.fillMaxWidth())
+                }
+                BigButton(stringResource(R.string.plan_feat_new), icon = { Icon(Icons.Filled.Add, null) }) { pvm.newFeature(newKind) }
+            }
+            features.forEach { f ->
+                val v = PlanData.n(f, "value")
+                OptionRow(PlanData.label(PlanData.FEAT_LABELS, PlanData.s(f, "kind"), ru),
+                    listOfNotNull(PlanData.s(f, if (ru) "name_ru" else "name").ifBlank { PlanData.s(f, if (ru) "name" else "name_ru") }.ifBlank { null },
+                        v?.let { fmtPlanNum(it) + " м" }, if (PlanData.s(f, "src").isNotEmpty()) stringResource(R.string.plan_feat_imported) else null).joinToString(" · "),
+                    Modifier.padding(top = 6.dp)) { pvm.editFeature(f) }
+            }
             ChromeLabel(stringResource(R.string.plan_sheet))
             SheetBlock(pvm, objects)
             ChromeLabel(stringResource(R.string.plan_settings))
@@ -361,4 +376,59 @@ private fun SheetPreview(pvm: ZhosparViewModel, s: SheetResult) {
             }
         }
     }
+}
+
+/** Жағдаят белгісінің редакторы: түрі, орны (нүкте — бір басу; сызық, аудан — төбелер картадан), жазуы, мәні, бұрышы. */
+@Composable
+private fun FeatEditor(pvm: ZhosparViewModel, vm: MainViewModel) {
+    val d0 by pvm.fdraft.collectAsState()
+    val d = d0 ?: return
+    val err by pvm.error.collectAsState()
+    val tap by pvm.tap.collectAsState()
+    val prefs by vm.prefs.collectAsState()
+    val ru = uiLang() == Lang.RU
+    var askDelete by remember { mutableStateOf(false) }
+    val id = PlanData.s(d, "id")
+    val kind = PlanData.s(d, "kind")
+    val cat = pvm.featCat(kind)
+    @Composable
+    fun field(k: String, label: Int, numeric: Boolean = false) {
+        OutlinedTextField(PlanData.s(d, k), { pvm.fset(k, if (numeric && it.isBlank()) kotlinx.serialization.json.JsonNull else JsonPrimitive(it)) },
+            label = { Text(stringResource(label)) }, singleLine = true, isError = err?.field == k, modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus())
+    }
+    Column(Modifier.fillMaxSize()) {
+        Header(PlanData.label(PlanData.FEAT_LABELS, kind, ru), stringResource(R.string.plan_feats_title), onBack = { pvm.cancelFeature() }) { pvm.close() }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            err?.let { Text(if (ru) it.ru else it.kk, color = Chrome.rec, fontSize = 14.sp) }
+            Dropdown(stringResource(R.string.plan_feat_kind), kind, PlanData.FEAT_LABELS.map { it.v }, { PlanData.label(PlanData.FEAT_LABELS, it, ru) }, { pvm.setFeatKind(it) }, Modifier.fillMaxWidth())
+            if (cat == "line" || cat == "area") {
+                val pts = pvm.featPts()
+                Text(stringResource(if (cat == "area") R.string.plan_feat_area_n else R.string.plan_feat_line_n, pts.size), fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BigButton(stringResource(R.string.plan_contour_map), Modifier.weight(1f), primary = tap == ZhosparTap.FEAT, icon = { Icon(Icons.Filled.TouchApp, null) }) {
+                        pvm.setTap(if (tap == ZhosparTap.FEAT) ZhosparTap.NONE else ZhosparTap.FEAT)
+                    }
+                    IconButton(onClick = { pvm.undoFeat() }, enabled = pts.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo)) }
+                    IconButton(onClick = { pvm.fset("pts", kotlinx.serialization.json.JsonNull) }, enabled = pts.isNotEmpty()) { Icon(Icons.Filled.Delete, stringResource(R.string.clear)) }
+                }
+                if (tap == ZhosparTap.FEAT) Text(stringResource(R.string.plan_contour_hint), color = Chrome.accent, fontSize = 13.sp)
+            } else {
+                Text(PlanData.n(d, "lat")?.let { fmtCoord(it, prefs.coordFormatDms, true) + "   " + fmtCoord(PlanData.n(d, "lon") ?: 0.0, prefs.coordFormatDms, false) } ?: stringResource(R.string.plan_feat_noplace),
+                    fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                BigButton(stringResource(R.string.plan_ref_map), Modifier.fillMaxWidth(), primary = tap == ZhosparTap.FEAT, icon = { Icon(Icons.Filled.TouchApp, null) }) {
+                    pvm.setTap(if (tap == ZhosparTap.FEAT) ZhosparTap.NONE else ZhosparTap.FEAT)
+                }
+                if (tap == ZhosparTap.FEAT) Text(stringResource(R.string.plan_ref_hint), color = Chrome.accent, fontSize = 13.sp)
+            }
+            field("name", if (kind == "text") R.string.plan_feat_text else R.string.plan_f_name); field("name_ru", if (kind == "text") R.string.plan_feat_text_ru else R.string.plan_f_name_ru)
+            if (kind == "height" || kind == "contour") field("value", R.string.plan_feat_value, numeric = true)
+            if (cat == "text") field("rot", R.string.plan_feat_rot, numeric = true)
+            Spacer(Modifier.size(12.dp))
+        }
+        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigButton(stringResource(R.string.save), Modifier.weight(1f), primary = true) { pvm.saveFeature() }
+            if (id.isNotEmpty()) BigButton(stringResource(R.string.delete), Modifier.weight(0.6f), danger = true) { askDelete = true }
+        }
+    }
+    if (askDelete) ConfirmDialog(stringResource(R.string.plan_feat_confirm_delete), stringResource(R.string.delete), onConfirm = { pvm.deleteFeature(id) }, onDismiss = { askDelete = false })
 }

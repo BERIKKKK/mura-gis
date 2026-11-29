@@ -46,6 +46,19 @@ class PlanDataTest {
       {"mark_id":"$M","ptr":{"lat":1,"lon":1},"ptr_dist_man":-1},
       {"mark_id":"zz"}
     ]"""
+    private val features = """[
+      {"mark_id":"$M","kind":"road","name":" жол ","pts":[[42.6,68.1],[42.6,68.1],[42.61,68.12],["x",1]],"lbl":[1,2]},
+      {"mark_id":"$M","kind":"forest","pts":[[42.6,68.1],[42.6,68.2],[42.7,68.2],[42.6,68.1]]},
+      {"mark_id":"$M","kind":"height","value":"312,456","lat":42.6,"lon":68.1,"src":"tin"},
+      {"mark_id":"$M","kind":"text","name_ru":"Пашня","lat":42.6,"lon":68.1,"rot":"200"},
+      {"mark_id":"$M","kind":"text","lat":42.6,"lon":68.1},
+      {"mark_id":"$M","kind":"height","lat":42.6,"lon":68.1},
+      {"mark_id":"$M","kind":"zzz","lat":42.6,"lon":68.1},
+      {"mark_id":"$M","kind":"power","pts":[[42.6,68.1]]},
+      {"mark_id":"$M","kind":"water","pts":[[42.6,68.1],[42.601,68.101],[42.6,68.101],[42.601,68.1]]},
+      {"mark_id":"$M","kind":"tree","lat":"95","lon":68.1},
+      {"mark_id":"$M","kind":"contour","value":120,"pts":[[42.6,68.1],[42.62,68.13]],"src":"import"}
+    ]"""
     private val rings = """[
       {"shape":"circle","lat":42.6,"lon":68.1,"diam":18.5},{"shape":"ellipse","lat":42.6,"lon":68.1,"ax_a":10,"ax_b":6,"ax_az":30},
       {"shape":"rect","lat":42.6,"lon":68.1,"ax_a":4,"ax_b":2,"ax_az":45},{"shape":"free","pts":[[42.6,68.1],[42.6,68.2],[42.7,68.2]]},{"shape":"","lat":1,"lon":2}
@@ -65,7 +78,7 @@ class PlanDataTest {
 
     @Test fun matchesDesktop() {
         if (!TestUtil.nodeAvailable) { println("SKIP: node жоқ"); return }
-        val inp = """{"objects":$objects,"plans":$plans,"rings":$rings}"""
+        val inp = """{"objects":$objects,"plans":$plans,"rings":$rings,"features":$features}"""
         val f = TestUtil.tmp("plan-clean.json").apply { writeText(inp) }
         val out = Json.parseToJsonElement(TestUtil.desktop("plan-clean", f.path)).jsonObject
         val objs = Json.parseToJsonElement(objects).jsonArray
@@ -89,6 +102,15 @@ class PlanDataTest {
             if (eo["error"] != null) assertEquals("plan #$i field", eo["field"]!!.jsonPrimitive.content, (r.exceptionOrNull() as PlanData.FieldError).field)
             else same("plan #$i", eo["ok"], r.getOrThrow())
         }
+        val fs = Json.parseToJsonElement(features).jsonArray
+        var ferr = 0
+        out["features"]!!.jsonArray.forEachIndexed { i, e ->
+            val r = runCatching { PlanData.cleanFeature(fs[i].jsonObject) }
+            val eo = e.jsonObject
+            if (eo["error"] != null) { assertEquals("feature #$i field", eo["field"]!!.jsonPrimitive.content, (r.exceptionOrNull() as PlanData.FieldError).field); assertEquals(eo["error"]!!.jsonPrimitive.content, (r.exceptionOrNull() as PlanData.FieldError).kk); ferr++ }
+            else same("feature #$i", eo["ok"], r.getOrThrow())
+        }
+        assertTrue(ferr >= 5)
         val rs = Json.parseToJsonElement(rings).jsonArray
         out["rings"]!!.jsonArray.forEachIndexed { i, e ->
             val ring = PlanData.ring(rs[i].jsonObject)

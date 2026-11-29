@@ -28,10 +28,10 @@ import kotlinx.serialization.json.buildJsonArray
 data class SheetResult(val html: String, val pages: Int, val adjusted: Int, val w: Double, val h: Double, val paper: String, val title: String)
 
 /** «Жоспар» панелінің беттері (тек планшет): ескерткіш таңдау, нысандар тізімі, нысан редакторы. */
-enum class ZhosparPage { PICK, LIST, EDIT }
+enum class ZhosparPage { PICK, LIST, EDIT, FEAT }
 
 /** Картаны басқанда: тірек нүктесін қою не еркін контурдың төбесін қосу. */
-enum class ZhosparTap { NONE, REF, CONTOUR }
+enum class ZhosparTap { NONE, REF, CONTOUR, FEAT }
 
 /**
  * «Жоспар» модулі (Android планшеті; телефонда көрсетілмейді): ескерткіштің құрамындағы нысандар (қорған, кесене,
@@ -164,6 +164,7 @@ class ZhosparViewModel(app: Application) : AndroidViewModel(app) {
                 // Тірек нүктесі — контурдың бірінші төбесі (бұрын қойылмаса)
                 if (pts.size == 1) { set("lat", PlanData.jnum(p.lat)); set("lon", PlanData.jnum(p.lon)) }
             }
+            ZhosparTap.FEAT -> featTap(p)
             ZhosparTap.NONE -> {}
         }
     }
@@ -191,6 +192,51 @@ class ZhosparViewModel(app: Application) : AndroidViewModel(app) {
         _draft.value = null; _page.value = ZhosparPage.LIST; _tap.value = ZhosparTap.NONE
         reload()
         msg(R.string.plan_deleted)
+    }
+
+    /* ---------- Жағдаят белгілері (жол, ЭБЖ, горизонталь, егістік, ағаш, жазу…) ---------- */
+    private val _fdraft = MutableStateFlow<JsonObject?>(null); val fdraft: StateFlow<JsonObject?> = _fdraft
+
+    fun featCat(kind: String) = PlanData.FEAT_KINDS[kind] ?: "point"
+
+    fun newFeature(kind: String) {
+        val id = _markId.value ?: return
+        _fdraft.value = JsonObject(mapOf("mark_id" to JsonPrimitive(id), "kind" to JsonPrimitive(kind)))
+        _error.value = null; _page.value = ZhosparPage.FEAT; _tap.value = ZhosparTap.FEAT
+    }
+    fun editFeature(f: JsonObject) { _fdraft.value = f; _error.value = null; _page.value = ZhosparPage.FEAT; _tap.value = ZhosparTap.NONE }
+    fun cancelFeature() { _fdraft.value = null; _error.value = null; _page.value = ZhosparPage.LIST; _tap.value = ZhosparTap.NONE }
+    fun fset(k: String, v: JsonElement) { _fdraft.value = _fdraft.value?.let { JsonObject(it + (k to v)) }; if (_error.value?.field == k) _error.value = null }
+    /** Түрін ауыстыру: геометрия түрі (нүкте/жазу ↔ сызық/аудан) өзгерсе — орны тазаланады. */
+    fun setFeatKind(kind: String) {
+        val d = _fdraft.value ?: return
+        val multi = { c: String -> c == "line" || c == "area" }
+        val same = multi(featCat(PlanData.s(d, "kind"))) == multi(featCat(kind))
+        _fdraft.value = JsonObject(d + ("kind" to JsonPrimitive(kind)) + if (same) emptyMap() else mapOf("pts" to JsonNull, "lat" to JsonNull, "lon" to JsonNull))
+    }
+    fun featPts(): List<LatLon> = (_fdraft.value?.get("pts") as? JsonArray)?.mapNotNull { e ->
+        (e as? JsonArray)?.let { a -> val x = PlanData.n(JsonObject(mapOf("v" to a[0])), "v"); val y = PlanData.n(JsonObject(mapOf("v" to a[1])), "v"); if (x != null && y != null) LatLon(x, y) else null }
+    } ?: emptyList()
+    fun undoFeat() { val p = featPts(); if (p.isNotEmpty()) fset("pts", ptsJson(p.dropLast(1))) }
+    private fun featTap(p: LatLon) {
+        val d = _fdraft.value ?: return
+        when (featCat(PlanData.s(d, "kind"))) {
+            "line", "area" -> fset("pts", ptsJson(featPts() + p))
+            else -> { fset("lat", PlanData.jnum(p.lat)); fset("lon", PlanData.jnum(p.lon)); _tap.value = ZhosparTap.NONE }
+        }
+    }
+    fun saveFeature() = io {
+        val d = _fdraft.value ?: return@io
+        try {
+            g.store.savePlanFeature(d)
+            _fdraft.value = null; _error.value = null; _tap.value = ZhosparTap.NONE; _page.value = ZhosparPage.LIST
+            reload(); msg(R.string.plan_feat_saved)
+        } catch (e: PlanData.FieldError) { _error.value = e }
+    }
+    fun deleteFeature(id: String) = io {
+        g.store.deletePlanFeature(id)
+        _fdraft.value = null; _page.value = ZhosparPage.LIST; _tap.value = ZhosparTap.NONE
+        reload(); msg(R.string.plan_feat_deleted)
     }
 
     /* ---------- Жоспар баптаулары ---------- */

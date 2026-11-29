@@ -764,7 +764,6 @@
     <string name="plan_objects">Нысандар: %1$d</string>
     <string name="plan_empty">Әлі нысан жоқ. «Жаңа нысан» басып, қорғанды не басқа нысанды тіркеңіз.</string>
     <string name="plan_only_point">тек нүкте</string>
-    <string name="plan_features_kept">Жағдаят белгілері: %1$d (жұмыс үстелінде өңделеді, парақта шығады)</string>
     <string name="plan_settings">Жоспар баптаулары</string>
     <string name="plan_paper">Қағаз</string>
     <string name="plan_orient">Бағдары</string>
@@ -814,4 +813,19 @@
     <string name="plan_sheet_adjusted">%1$d бет сыйымды масштабпен</string>
     <string name="plan_sheet_print">PDF / басып шығару</string>
     <string name="plan_sheet_hint">«PDF / басып шығару» → «PDF ретінде сақтау». Басып шығарғанда «Нақты өлшем» режимін таңдаңыз (масштаб 1:1 сақталады).</string>
+    <string name="plan_feats">Жағдаят: %1$d</string>
+    <string name="plan_feats_title">Жағдаят белгісі</string>
+    <string name="plan_feat_kind">Белгінің түрі</string>
+    <string name="plan_feat_new">Қосу</string>
+    <string name="plan_feat_imported">файлдан</string>
+    <string name="plan_feat_line_n">Сызықтың төбелері: %1$d</string>
+    <string name="plan_feat_area_n">Аудан контурының төбелері: %1$d</string>
+    <string name="plan_feat_noplace">Орны қойылмаған</string>
+    <string name="plan_feat_text">Жазудың мәтіні</string>
+    <string name="plan_feat_text_ru">Жазудың мәтіні — орысша</string>
+    <string name="plan_feat_value">Мәні (биіктігі), м</string>
+    <string name="plan_feat_rot">Жазудың бұрышы, °</string>
+    <string name="plan_feat_saved">Жағдаят белгісі сақталды</string>
+    <string name="plan_feat_deleted">Жағдаят белгісі өшірілді</string>
+    <string name="plan_feat_confirm_delete">Жағдаят белгісі өшірілсін бе?</string>
 </resources>

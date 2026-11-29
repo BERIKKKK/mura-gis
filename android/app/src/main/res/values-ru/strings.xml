@@ -756,7 +756,6 @@
     <string name="plan_objects">Объекты: %1$d</string>
     <string name="plan_empty">Объектов пока нет. Нажмите «Новый объект» и зарегистрируйте курган или другой объект.</string>
     <string name="plan_only_point">только точка</string>
-    <string name="plan_features_kept">Знаки ситуации: %1$d (редактируются на компьютере, выводятся на листе)</string>
     <string name="plan_settings">Параметры плана</string>
     <string name="plan_paper">Лист</string>
     <string name="plan_orient">Ориентация</string>
@@ -806,4 +805,19 @@
     <string name="plan_sheet_adjusted">листов в подходящем масштабе: %1$d</string>
     <string name="plan_sheet_print">PDF / печать</string>
     <string name="plan_sheet_hint">«PDF / печать» → «Сохранить как PDF». При печати выберите «Фактический размер» (масштаб 1:1 сохранится).</string>
+    <string name="plan_feats">Ситуация: %1$d</string>
+    <string name="plan_feats_title">Знак ситуации</string>
+    <string name="plan_feat_kind">Тип знака</string>
+    <string name="plan_feat_new">Добавить</string>
+    <string name="plan_feat_imported">из файла</string>
+    <string name="plan_feat_line_n">Вершин линии: %1$d</string>
+    <string name="plan_feat_area_n">Вершин контура участка: %1$d</string>
+    <string name="plan_feat_noplace">Место не задано</string>
+    <string name="plan_feat_text">Текст надписи (каз.)</string>
+    <string name="plan_feat_text_ru">Текст надписи</string>
+    <string name="plan_feat_value">Значение (высота), м</string>
+    <string name="plan_feat_rot">Угол надписи, °</string>
+    <string name="plan_feat_saved">Знак ситуации сохранён</string>
+    <string name="plan_feat_deleted">Знак ситуации удалён</string>
+    <string name="plan_feat_confirm_delete">Удалить знак ситуации?</string>
 </resources>

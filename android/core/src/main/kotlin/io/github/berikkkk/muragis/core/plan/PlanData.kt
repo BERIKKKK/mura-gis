@@ -63,6 +63,13 @@ object PlanData {
     val STATE_LABELS = listOf(Label("", "—", "—"), Label("good", "жақсы", "хорошее"), Label("fair", "қанағаттанарлық", "удовлетворительное"),
         Label("poor", "қанағаттанарлықсыз", "неудовлетворительное"), Label("emergency", "авариялық", "аварийное"))
     val SURFACE_LABELS = listOf(Label("stones", "Тас үйінді", "Каменная наброска"), Label("pit", "Ойық (тонау шұңқыры)", "Западина (грабительская воронка)"))
+    val FEAT_LABELS = listOf(Label("tree", "Жеке ағаш", "Отдельное дерево"), Label("trig", "Геодезиялық пункт", "Пункт геодезической сети"),
+        Label("tower", "Мұнара (байланыс)", "Вышка (связи)"), Label("point", "Басқа бағдар", "Иной ориентир"), Label("height", "Биіктік белгісі", "Отметка высоты"),
+        Label("road", "Асфальт жол", "Автодорога с покрытием"), Label("track", "Дала жолы", "Грунтовая дорога"), Label("power", "Электр беру желісі (ЭБЖ)", "Линия электропередачи (ЛЭП)"),
+        Label("contour", "Горизонталь", "Горизонталь"), Label("line", "Басқа сызық", "Иная линия"), Label("text", "Жазу", "Надпись"),
+        Label("path", "Соқпақ", "Тропа"), Label("fence", "Қоршау, шарбақ", "Ограждение"), Label("ditch", "Арық, канал", "Канава, канал"), Label("river", "Өзен, жылға", "Река, ручей"),
+        Label("ravine", "Жыра", "Овраг"), Label("arable", "Егістік", "Пашня"), Label("forest", "Орман, тоғай", "Лес, роща"), Label("shrub", "Бұта", "Кустарник"),
+        Label("swamp", "Батпақ", "Болото"), Label("water", "Су айдыны", "Водоём"), Label("sand", "Құм", "Пески"), Label("area", "Басқа аудан", "Иной участок"))
     val SHAPE_LABELS = listOf(Label("", "Тек нүкте", "Только точка"), Label("circle", "Шеңбер", "Круг"), Label("ellipse", "Эллипс", "Эллипс"),
         Label("rect", "Тіктөртбұрыш", "Прямоугольник"), Label("free", "Еркін контур", "Свободный контур"))
     fun label(list: List<Label>, v: String, ru: Boolean) = (list.firstOrNull { it.v == v } ?: list.first()).of(ru)
@@ -345,6 +352,47 @@ object PlanData {
         f["places"] = buildJsonArray { places.forEach { add(JsonPrimitive(it)) } }
         val pl = dd["place_lbl"] as? JsonObject ?: JsonObject(emptyMap())
         f["place_lbl"] = buildJsonObject { for (id in places) { val v = pair(pl[id]); if (v !is JsonNull) put(id, v) } }
+        return JsonObject(f)
+    }
+
+    /* ======================= Жағдаят белгісі (cleanFeature) ======================= */
+    fun cleanFeature(dd: JsonObject): JsonObject {
+        val markId = str(dd["mark_id"])
+        if (!ID.matches(markId)) throw FieldError("mark_id", "Ескерткіш таңдалмаған.", "Памятник не выбран.")
+        val kind = str(dd["kind"])
+        val cat = FEAT_KINDS[kind] ?: throw FieldError("kind", "Белгінің түрі белгісіз.", "Неизвестный тип знака.")
+        val f = LinkedHashMap<String, JsonElement>()
+        f["mark_id"] = JsonPrimitive(markId); f["kind"] = JsonPrimitive(kind); f["name"] = JsonPrimitive(cut(dd["name"], 200)); f["name_ru"] = JsonPrimitive(cut(dd["name_ru"], 200))
+        val value = num(dd["value"])
+        if (value != null && (!value.isFinite() || kotlin.math.abs(value) > 100000)) throw FieldError("value", "Мәні дұрыс емес.", "Неверное значение.")
+        if (kind == "height" && value == null) throw FieldError("value", "Биіктік белгісінің мәнін енгізіңіз.", "Введите значение отметки высоты.")
+        f["value"] = jnumOrNull(value?.let(::r3))
+        if (kind == "text" && str(f["name"]).isEmpty() && str(f["name_ru"]).isEmpty()) throw FieldError("name", "Жазудың мәтінін енгізіңіз.", "Введите текст надписи.")
+        f["lat"] = JsonNull; f["lon"] = JsonNull; f["pts"] = JsonNull
+        if (cat == "line" || cat == "area") {
+            val raw = dd["pts"] as? JsonArray ?: JsonArray(emptyList())
+            if (raw.size > MAX_PTS) throw FieldError("pts", "Төбелері тым көп.", "Слишком много вершин.")
+            val uniq = uniqOf(ptsOf(raw))
+            if (cat == "line") {
+                if (uniq.size < 2) throw FieldError("pts", "Сызықта кемінде екі бөлек төбе болуы керек.", "В линии должно быть не менее двух различных вершин.")
+            } else {
+                if (uniq.size > 1 && uniq[0][0] == uniq.last()[0] && uniq[0][1] == uniq.last()[1]) uniq.removeAt(uniq.size - 1)
+                if (uniq.map { it[0].toString() + "," + it[1] }.toSet().size < 3) throw FieldError("pts", "Ауданда кемінде үш бөлек төбе болуы керек.", "В участке должно быть не менее трёх различных вершин.")
+                val p = Plane(uniq[0][0], uniq[0][1])
+                if (selfIntersects(uniq.map { p.fwd(it[0], it[1]) })) throw FieldError("pts", "Аудан контуры өзімен қиылысады.", "Контур участка самопересекается.")
+            }
+            f["pts"] = ptsJson(uniq)
+        } else {
+            val lat = num(dd["lat"]); val lon = num(dd["lon"])
+            if (lat == null || lon == null || !lat.isFinite() || !lon.isFinite() || kotlin.math.abs(lat) > 90 || kotlin.math.abs(lon) > 180)
+                throw FieldError("lat", "Белгінің координатасы дұрыс емес.", "Неверная координата знака.")
+            f["lat"] = jnum(r8(lat)); f["lon"] = jnum(r8(lon))
+        }
+        val rot = num(dd["rot"])
+        if (cat == "text" && rot != null && !rot.isFinite()) throw FieldError("rot", "Бұрыш дұрыс емес.", "Неверный угол.")
+        f["rot"] = if (cat == "text") jnum(r3((((((rot?.takeIf { it != 0.0 } ?: 0.0) + 180) % 360) + 360) % 360) - 180)) else JsonNull
+        f["lbl"] = pair(dd["lbl"])
+        f["src"] = JsonPrimitive(str(dd["src"]).let { if (it == "import" || it == "tin") it else "" })
         return JsonObject(f)
     }
 
