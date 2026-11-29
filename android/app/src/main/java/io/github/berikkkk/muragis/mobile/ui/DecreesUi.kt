@@ -26,10 +26,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -183,7 +183,8 @@ fun DecreeSuggestBox(dvm: DecreesViewModel, q: DecreeQuery, modifier: Modifier =
         TextButton(onClick = { dvm.openManager() }, modifier = modifier) { Text(stringResource(R.string.dm_link_load), fontSize = 13.sp) }
         return
     }
-    val res by produceState<DecreeResult?>(null, q, list) { delay(350); value = dvm.suggest(q) }
+    var res by remember { mutableStateOf<DecreeResult?>(null) }
+    LaunchedEffect(q, list) { delay(350); res = dvm.suggest(q) }
     val src = list.joinToString("; ") { "№ " + it.number.ifBlank { "?" } + " — " + it.rows }
     Column(modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {

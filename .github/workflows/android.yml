@@ -67,7 +67,9 @@ jobs:
 
       - name: Lint
         continue-on-error: true
-        run: ./gradlew --no-daemon :app:lintDebug
+        # Қате болса — барлық қателер журналға шығады (HTML есебі reports-та)
+        run: |
+          ./gradlew --no-daemon :app:lintDebug || { grep -h -A4 ': Error:' app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt || true; exit 1; }
 
       - name: Тест есептері
         if: always()
