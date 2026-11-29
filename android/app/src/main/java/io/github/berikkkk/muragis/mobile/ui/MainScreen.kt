@@ -126,12 +126,14 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
     val zpage by zvm.page.collectAsState()
     val tabletState = rememberUpdatedState(tablet)
 
+    /** Оқиғалар ішінен MapController-ге сілтеме (ол оқиғалармен бірге құрылады). */
+    val ctrlRef = remember { arrayOfNulls<MapController>(1) }
     // Картаның оқиғалары → ViewModel
     val controller = remember {
         MapController(ctx, mapView, object : MapEvents {
             override fun onMapTap(lat: Double, lon: Double) {
                 when {
-                    zoneTaps() -> if (zvm.tool.value == ZoneTool.POINTS) zvm.addPoint(lat, lon) else zvm.measureTap(controller.snap(lat, lon, zvm.snapCandidates()))
+                    zoneTaps() -> if (zvm.tool.value == ZoneTool.POINTS) zvm.addPoint(lat, lon) else zvm.measureTap(ctrlRef[0]?.snap(lat, lon, zvm.snapCandidates()) ?: LatLon(lat, lon))
                     vm.edit.value != null -> vm.addPoint(lat, lon)
                     else -> { vm.select(null); vm.selectRoute(null); vm.selectPlace(null) }
                 }
@@ -162,6 +164,7 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
                 vm.edit.value == null && vm.pick.value == null
         })
     }
+    ctrlRef[0] = controller
     var mapReady by remember { mutableStateOf(false) }
     /** Zoom батырмасы соңғы басылған уақыт — масштаб сызғышы содан кейін біраз көрінеді. */
     var scaleAt by remember { mutableLongStateOf(0L) }
