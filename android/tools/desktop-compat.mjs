@@ -7,6 +7,10 @@
 //   node desktop-compat.mjs regions                  — src/js/regions.js: облыстар, аудандар және олардың орысша атаулары (JSON)
 //   node desktop-compat.mjs find-path <file.json>    — routes/graph.js: желі құрып, жол іздейді ({routes, marks, queries} → нәтижелер)
 //   node desktop-compat.mjs sync <dir> <gpkg> <edit.json> — main/sync/engine.js: қалтадағы «бұлтпен» синхрондау (Android ↔ жұмыс үстелі)
+//   node desktop-compat.mjs zones <file.json>        — src/qorgau/app.js: computeZones, checkLegal, legalDistance, parseZonesGeojson
+//                                                       ({ cases: [{ pts, dists, custom, method, f }], geojson: [...] } → нәтижелер)
+//   node desktop-compat.mjs nipd <file.json>         — plugin-sdk/lib (attrs.js map/validate, geo.js orient/validate): НИПД экспорты
+//   node desktop-compat.mjs zones-gpkg <file> [write] — main/gpkg.js + main/store.js: zones қабатын оқу (Store.clean тексерісімен) не жазу
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -109,6 +113,73 @@ if (cmd === 'read-gpkg') {
   const r2 = await run();
   process.stdout.write(JSON.stringify({ marks: p.load('marks'), routes: p.load('routes'), meta: p.meta(), conflicts: Object.keys(state.conflicts), r1, r2 }));
   p.close();
+} else if (cmd === 'zones') {
+  // app.js-тің DOM-ға тәуелсіз бөліктері (геометрия, заңнамаға сәйкестік, GeoJSON импорты) node:vm-да орындалады —
+  // жұмыс үстелінің ӨЗ коды, өзгертілмей (белгілермен кесіп алынады; белгі табылмаса — тест құлайды).
+  const fs = await import('node:fs');
+  const vm = await import('node:vm');
+  const src = fs.readFileSync(path.join(repo, 'src', 'qorgau', 'app.js'), 'utf8');
+  const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i + 1); if (i < 0 || j < 0) throw new Error('app.js белгісі табылмады: ' + a); return src.slice(i, j); };
+  const code = [
+    "const RU = false, tx = (kk, ru) => kk, UI = 'kk', docLang = () => 'kk', dl = (l, kk, ru) => (l === 'ru' ? ru : kk), I18N = { ru: false };",
+    cut('const ZONES = [', '/* ======================= Күй'),
+    cut('/* ======================= Заңнамаға сәйкестік', '/* ======================= Ережелер'),
+    cut('const NAME_KEYS', '/** Файлдың мәтіні'),
+    'globalThis.__z = { computeZones, checkLegal, legalDistance, parseZonesGeojson, roundHa };',
+  ].join('\n').replace(/^export /gm, '');
+  const ctx = { localStorage: { getItem: () => null, setItem() {} }, globalThis: {} };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(code, ctx);
+  const Z = ctx.__z;
+  const inp = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const ll = r => r.map(p => [p.lat, p.lon]);
+  const cases = (inp.cases || []).map(c => {
+    const r = Z.computeZones(c.pts, c.dists, c.custom || null, c.method || 'center');
+    const legal = Z.checkLegal(c.pts, c.custom || null, c.f || {});
+    return {
+      error: r.error || null,
+      ...(r.error ? {} : { ccw: r.ccw.map(ll), num: r.num.map(ll), outer: r.outer, ringArea: r.ringArea, notes: r.notes.length, custom: r.custom,
+        ha: r.ringArea.map(Z.roundHa) }),
+      legal: legal ? { d: legal.d, items: legal.items.map(x => ({ zone: x.zone, min: x.min, med: x.med, req: x.req, status: x.status })) } : null,
+      legalDistance: Z.legalDistance(c.f || {}),
+    };
+  });
+  const geojson = (inp.geojson || []).map(g => { try { return Z.parseZonesGeojson(g); } catch (e) { return { error: e.message }; } });
+  process.stdout.write(JSON.stringify({ cases, geojson }));
+} else if (cmd === 'nipd') {
+  // nipd-exporter плагині қолданатын SDK көмекшілері: { schema, items: [{ sources, ring }] } → { records, errors, ring, gerr }
+  const fs = require('node:fs');
+  const A = require(path.join(repo, 'plugin-sdk', 'lib', 'attrs.js'));
+  const G = require(path.join(repo, 'plugin-sdk', 'lib', 'geo.js'));
+  const inp = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const schema = inp.schema || JSON.parse(fs.readFileSync(path.join(repo, 'plugin-sdk', 'examples', 'nipd-exporter', 'config', 'nipd-schema.json'), 'utf8'));
+  const out = inp.items.map(it => {
+    const rec = A.map(it.sources, schema);
+    const v = A.validate(rec, schema);
+    const ring = it.ring ? G.orient(it.ring, true) : null;
+    const gv = ring ? G.validate({ type: 'Polygon', coordinates: [ring] }) : null;
+    return { record: rec, errors: v.errors.map(e => e.field + ': ' + e.message), ring, gerr: gv ? gv.errors : null };
+  });
+  process.stdout.write(JSON.stringify(out));
+} else if (cmd === 'zones-gpkg') {
+  const { Project } = require(path.join(repo, 'main', 'gpkg.js'));
+  const { Store } = require(path.join(repo, 'main', 'store.js'));
+  if (process.argv[4] === 'write') {
+    const p = Project.create(file, { name: 'Desktop zones' });
+    const st = new Store(p.table('zones'));
+    st.save(JSON.stringify({ fields: { name: 'Домбар-II қорымы', name_ru: 'Могильник Домбар-II', type: 'archeo', d1: '40', d2: '40', d3: '40', district: 'Қобда ауданы', desc: 'сипаттама' },
+      pts: [{ lat: 50.1, lon: 57.1 }, { lat: 50.1, lon: 57.101 }, { lat: 50.1006, lon: 57.101 }, { lat: 50.1006, lon: 57.1 }],
+      custom: { rings: [[{ lat: 50.0995, lon: 57.0994 }, { lat: 50.0995, lon: 57.1016 }, { lat: 50.1011, lon: 57.1016 }, { lat: 50.1011, lon: 57.0994 }], null, null], source: 'test.gpkg' },
+      mark_id: '0123456789abcdef' }));
+    p.close();
+  } else {
+    const p = Project.open(file);
+    const zones = p.load('zones');
+    const valid = zones.map(z => { try { Store.clean(z); return true; } catch (e) { return e.message; } });
+    p.close();
+    process.stdout.write(JSON.stringify({ zones, valid }));
+  }
 } else {
   console.error('Белгісіз команда'); process.exit(2);
 }

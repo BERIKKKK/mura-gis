@@ -16,6 +16,8 @@ import io.github.berikkkk.muragis.core.model.Lang
 import io.github.berikkkk.muragis.core.model.Monument
 import io.github.berikkkk.muragis.core.model.Place
 import io.github.berikkkk.muragis.core.model.Route
+import io.github.berikkkk.muragis.core.zones.ZoneRecord
+import io.github.berikkkk.muragis.core.zones.ZoneRecords
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -26,8 +28,8 @@ import kotlinx.serialization.json.put
 
 /**
  * Mura GIS жобасы (.gpkg) — жұмыс үстеліндегі main/gpkg.js пішімі (OGC GeoPackage 1.4, WGS 84).
- * Android тек marks, places және routes қабаттарын жазады/оқиды; zones және imports кестелері жұмыс үстелі ашуы үшін бос құрылады
- * (қорғау аймағы Android нұсқасына кірмейді).
+ * Android marks, places, routes және zones (қорғау аймақтары — планшет режимі; телефонда тек сақталып, қайта жазылады)
+ * қабаттарын жазады/оқиды; imports кестесі жұмыс үстелі ашуы үшін бос құрылады.
  */
 object MuraProject {
     private const val APP_ID = 0x47504B47
@@ -41,7 +43,9 @@ object MuraProject {
         "marks" to Layer("Ескерткіштер", "Ескерткіш белгілері (Mura GIS)", "POINT",
             listOf("name", "period", "oblast", "district", "place", "type", "category", "status", "note", "created_at", "created_by", "updated_at", "updated_by")),
         "zones" to Layer("Қорғау аймақтары", "Ескерткіштердің қорғау аймақтарының шекаралары (Mura GIS)", "POLYGON",
-            listOf("name", "gen", "period", "oblast", "district", "place", "description", "type", "height", "d1", "d2", "d3", "created_at", "created_by", "updated_at", "updated_by")),
+            // Жұмыс үстеліндегі zones бағандары (рет те): fields.* (description → desc), mark_id — байланысқан белгі
+            listOf("name", "name_ru", "gen", "gen_ru", "period", "period_ru", "oblast", "district", "place", "place_ru", "description", "description_ru",
+                "type", "height", "d1", "d2", "d3", "mark_id", "created_at", "created_by", "updated_at", "updated_by")),
         "routes" to Layer("Маршруттар", "Далаға шығу маршруттары (Mura GIS)", "LINESTRING",
             listOf("name", "a_name", "b_name", "vehicle", "season", "checked", "note", "created_at", "created_by", "updated_at", "updated_by")),
         "imports" to Layer("Импортталған нүктелер", "KML, KMZ, GPX файлдарынан импортталған нүктелер (Mura GIS)", "POINT",
@@ -173,11 +177,64 @@ object MuraProject {
     }
 
     /** Толық экспорт: жаңа файлға (бос дерекқорға) жоба. */
-    fun export(db: SqlDb, monuments: List<Monument>, routes: List<Route>, lang: Lang, projectName: String, places: List<Place> = emptyList()) {
+    fun export(db: SqlDb, monuments: List<Monument>, routes: List<Route>, lang: Lang, projectName: String, places: List<Place> = emptyList(),
+               zones: List<ZoneRecord> = emptyList()) {
         create(db, mapOf("name" to projectName, "app" to "Mura GIS Android", "data_lang" to lang.code))
         writeMarks(db, monuments, lang)
         writeRoutes(db, routes, lang)
         writePlaces(db, places)
+        if (zones.isNotEmpty()) writeZones(db, zones)
+    }
+
+    /** Жұмыс үстеліндегі zones.get(r, c): fields.* (description → desc), *_at/_by/mark_id — жазбаның өзінен. */
+    private fun zoneCol(z: ZoneRecord, c: String): String = when (c) {
+        "mark_id" -> z.markId
+        "created_at" -> z.createdAt; "created_by" -> z.createdBy; "updated_at" -> z.updatedAt; "updated_by" -> z.updatedBy
+        "name" -> z.f("name").ifEmpty { z.f("name_ru") }
+        else -> z.f(c.replace(Regex("^description"), "desc"))
+    }
+
+    /** Қорғау аймақтары: геометрия — ескерткіш аумағының шекарасы (тұйық Polygon), props — жұмыс үстеліндегі толық жазба. */
+    fun writeZones(db: SqlDb, list: List<ZoneRecord>) {
+        val cols = LAYERS.getValue("zones").cols
+        val rows = ArrayList<Triple<ByteArray, String, Map<String, String>>>()
+        val props = ArrayList<String>()
+        for (z in list) {
+            val ring = z.pts.map { doubleArrayOf(it.lon, it.lat) }.let { if (it.isNotEmpty()) it + listOf(it[0]) else it }
+            rows += Triple(GpkgGeometry.encode(Geom.Polygon(listOf(ring))), z.id, cols.associateWith { zoneCol(z, it) })
+            props += ZoneRecords.encode(z)
+        }
+        writeLayer(db, "zones", rows, props, list.flatMap { z -> z.pts.map { doubleArrayOf(it.lon, it.lat) } })
+    }
+
+    /** Қорғау аймақтары (жобада zones қабаты болмаса — бос тізім). Бағандағы мән (QGIS-те өңделуі мүмкін) props-тан басым. */
+    fun readZones(db: SqlDb): List<ZoneRecord> {
+        if (!db.tableExists("zones")) return emptyList()
+        val cols = LAYERS.getValue("zones").cols
+        val out = ArrayList<ZoneRecord>()
+        db.forEach("SELECT * FROM zones ORDER BY fid") { row ->
+            val base = runCatching { io.github.berikkkk.muragis.core.io.JSON.parseToJsonElement(row.string("props") ?: "{}") as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+            var z = ZoneRecords.fromJson(base)
+            val have = row.columns.toSet()
+            val fields = LinkedHashMap(z.fields)
+            for (c in cols) {
+                if (c !in have || row.isNull(c)) continue
+                val v = row.string(c) ?: continue
+                z = when (c) {
+                    "mark_id" -> z.copy(markId = v.takeIf { Ids.isValid(it) } ?: "")
+                    "created_at" -> z.copy(createdAt = v); "created_by" -> z.copy(createdBy = v)
+                    "updated_at" -> z.copy(updatedAt = v); "updated_by" -> z.copy(updatedBy = v)
+                    else -> { fields[c.replace(Regex("^description"), "desc")] = v; z }
+                }
+            }
+            val g = GpkgGeometry.decode(row.blob("geom")) as? Geom.Polygon
+            val ring = g?.rings?.firstOrNull()?.toMutableList()
+            if (ring != null && ring.size > 1 && ring.first()[0] == ring.last()[0] && ring.first()[1] == ring.last()[1]) ring.removeAt(ring.size - 1)
+            z = z.copy(id = row.string("uid")?.ifEmpty { null } ?: z.id, fields = fields,
+                pts = ring?.map { LatLon(Math.round(it[1] * 1e8) / 1e8, Math.round(it[0] * 1e8) / 1e8) } ?: z.pts)
+            out += z
+        }
+        return out
     }
 
     /**

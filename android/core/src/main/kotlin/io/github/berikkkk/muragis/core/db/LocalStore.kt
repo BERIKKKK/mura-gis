@@ -17,6 +17,8 @@ import io.github.berikkkk.muragis.core.model.Season
 import io.github.berikkkk.muragis.core.model.Status
 import io.github.berikkkk.muragis.core.model.Validation
 import io.github.berikkkk.muragis.core.model.Vehicle
+import io.github.berikkkk.muragis.core.zones.ZoneRecord
+import io.github.berikkkk.muragis.core.zones.ZoneRecords
 
 /**
  * Құрылғыдағы негізгі дерекқор (SQLite): ескерткіштер, өзге нысандар, маршруттар, карта қабаттары, жүктеу тапсырмалары.
@@ -34,8 +36,9 @@ class LocalStore(val db: SqlDb, private val user: String = "") {
 
     companion object {
         /** 1 — бастапқы схема; 2 — өзге нысандар (places); 3 — синхрондау: жоба байланысы (project_id) және жобалар (sync_projects);
-         *  4 — өзге нысандардың жобасы (places.project_id) — жоба бойынша іріктеу үшін. */
-        const val SCHEMA_VERSION = 4
+         *  4 — өзге нысандардың жобасы (places.project_id) — жоба бойынша іріктеу үшін;
+         *  5 — қорғау аймақтары (zones; планшет режимі — android/docs/TABLET.md). */
+        const val SCHEMA_VERSION = 5
         private val LOC = listOf("name", "period", "oblast", "district", "place", "note")
         private val ROUTE_LOC = listOf("name", "a_name", "b_name", "note")
     }
@@ -108,6 +111,15 @@ class LocalStore(val db: SqlDb, private val user: String = "") {
                 // Өзге нысандардың жобасы: тек жаңа баған (әдепкі бос — «жобасыз»); бар жазбалар өзгермейді
                 if ("project_id" !in db.columnsOf("places")) db.exec("ALTER TABLE places ADD COLUMN project_id TEXT NOT NULL DEFAULT ''")
                 db.exec("CREATE INDEX IF NOT EXISTS places_project ON places(project_id)")
+            }
+            if (v < 5) {
+                // Қорғау аймақтары: тек жаңа кесте (бар кестелер өзгермейді). data — жұмыс үстеліндегі жазба (JSON: fields, pts, custom…)
+                db.exec("""CREATE TABLE IF NOT EXISTS zones (
+                    id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL DEFAULT '', mark_id TEXT NOT NULL DEFAULT '', data TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '',
+                    project_id TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0)""")
+                db.exec("CREATE INDEX IF NOT EXISTS zones_mark ON zones(mark_id)")
             }
             db.exec("PRAGMA user_version = $SCHEMA_VERSION")
         }
@@ -286,6 +298,49 @@ class LocalStore(val db: SqlDb, private val user: String = "") {
                 writePlace(local.copy(lat = inc.lat, lon = inc.lon, kind = inc.kind, name = name,
                     updatedAt = stamp, updatedBy = inc.updatedBy, extra = inc.extra.ifEmpty { local.extra }))
                 updated++
+            }
+        }
+        return ImportResult(added, updated, skipped)
+    }
+
+    /* ======================= Қорғау аймақтары (планшет) ======================= */
+
+    private fun zoneFrom(r: Row): ZoneRecord? = ZoneRecords.parse(r.string("data") ?: "")?.copy(projectId = r.string("project_id") ?: "")
+
+    /** Сақталған аймақтар — соңғы өзгергені бірінші (жұмыс үстеліндегі Store.list). */
+    fun zones(): List<ZoneRecord> = db.query("SELECT data, project_id FROM zones WHERE deleted = 0 ORDER BY updated_at DESC", emptyList(), ::zoneFrom).filterNotNull()
+
+    fun zone(id: String): ZoneRecord? = db.query("SELECT data, project_id FROM zones WHERE id = ? AND deleted = 0", listOf(id), ::zoneFrom).firstOrNull()
+
+    private fun writeZone(z: ZoneRecord) {
+        db.exec("INSERT OR REPLACE INTO zones (id, name, mark_id, data, created_at, created_by, updated_at, updated_by, project_id, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+            listOf(z.id, z.f("name").ifEmpty { z.f("name_ru") }, z.markId, ZoneRecords.encode(z), z.createdAt, z.createdBy, z.updatedAt, z.updatedBy, z.projectId))
+    }
+
+    /** Сақтау (Store.save): тексеріледі ([ZoneRecords.Invalid]), created_* сақталады, updated_* жаңарады. */
+    fun saveZone(z: ZoneRecord): ZoneRecord {
+        val old = if (Ids.isValid(z.id)) db.query("SELECT data, project_id FROM zones WHERE id = ?", listOf(z.id), ::zoneFrom).firstOrNull() else null
+        val rec = ZoneRecords.record(z, old, Ids.now(), user).copy(projectId = old?.projectId ?: z.projectId.ifEmpty { defaultProject }, extra = old?.extra ?: z.extra)
+        db.tx { writeZone(rec) }
+        return rec
+    }
+
+    fun deleteZone(id: String) {
+        db.exec("UPDATE zones SET deleted = 1, updated_at = ?, updated_by = ? WHERE id = ?", listOf(Ids.now(), user, id))
+    }
+
+    /** Импорт (жоба файлы, JSON): id бірдей болса — жаңасы қалады (Store.importFrom). Тексерілмейді — ескі жазбалар да сақталады. */
+    fun importZones(list: List<ZoneRecord>): ImportResult {
+        var added = 0; var updated = 0; var skipped = 0
+        val now = Ids.now()
+        db.tx {
+            for (z in list) {
+                if (!Ids.isValid(z.id) || z.pts.size < 3) { skipped++; continue }
+                val local = db.query("SELECT data, project_id, deleted FROM zones WHERE id = ?", listOf(z.id)) { r -> zoneFrom(r) to ((r.long("deleted") ?: 0L) != 0L) }.firstOrNull()
+                val stamp = z.updatedAt.ifEmpty { now }
+                if (local?.first == null) { writeZone(z.copy(createdAt = z.createdAt.ifEmpty { now }, updatedAt = stamp, projectId = defaultProject)); added++; continue }
+                if (stamp <= local.first!!.updatedAt) { skipped++; continue }
+                writeZone(z.copy(updatedAt = stamp, projectId = local.first!!.projectId)); updated++
             }
         }
         return ImportResult(added, updated, skipped)
