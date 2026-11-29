@@ -100,7 +100,16 @@ class ZonesCompatTest {
             })
         })
         put("geojson", JsonArray(geo))
+        put("rects", buildJsonArray { for (r in rects) add(buildJsonObject {
+            put("origin", buildJsonObject { put("lat", r.origin.lat); put("lon", r.origin.lon) }); put("L", r.l); put("W", r.w); put("az", r.az); put("fromP1", r.fromP1) }) })
+        put("measures", buildJsonArray { for ((a, b) in measures) add(buildJsonObject {
+            put("a", buildJsonObject { put("lat", a.lat); put("lon", a.lon) }); put("b", buildJsonObject { put("lat", b.lat); put("lon", b.lon) }) }) })
     }
+
+    private data class Rect(val origin: LatLon, val l: Double, val w: Double, val az: Double, val fromP1: Boolean)
+    private val rects = listOf(Rect(LatLon(50.1, 57.1), 30.0, 30.0, 0.0, false), Rect(LatLon(43.25, 76.95), 120.5, 40.25, 37.5, true),
+        Rect(LatLon(48.0, 67.0), 10.0, 22.0, 359.9, false))
+    private val measures = listOf(LatLon(50.1, 57.1) to LatLon(50.1006, 57.101), LatLon(43.0, 70.0) to LatLon(42.99, 69.98), LatLon(50.0, 57.0) to LatLon(50.0, 57.0001))
 
     private fun assertRings(msg: String, exp: JsonArray, act: List<List<LatLon>>) {
         assertEquals("$msg: сақиналар саны", exp.size, act.size)
@@ -171,6 +180,19 @@ class ZonesCompatTest {
         assertTrue("есептелген жағдайлар аз: $ok", ok > 30)
         assertTrue("баламалы тәсілге көшу жолдары тексерілмеді", fallbacks > 0)
 
+        // Дәл өлшемді тіктөртбұрыш және өлшеу көмекшілері
+        out["rects"]!!.jsonArray.forEachIndexed { i, e ->
+            val r = rects[i]; val a = ZoneGeometry.rectangle(r.origin, r.l, r.w, r.az, r.fromP1)
+            e.jsonArray.forEachIndexed { k, p ->
+                assertEquals("rect #$i[$k].lat", p.jsonArray[0].jsonPrimitive.double, a[k].lat, 1e-11)
+                assertEquals("rect #$i[$k].lon", p.jsonArray[1].jsonPrimitive.double, a[k].lon, 1e-11)
+            }
+        }
+        out["measures"]!!.jsonArray.forEachIndexed { i, e ->
+            val (a, b) = measures[i]
+            assertEquals("bearing #$i", e.jsonObject["az"]!!.jsonPrimitive.double, ZoneGeometry.bearing(a, b), 1e-9)
+            assertEquals("distM #$i", e.jsonObject["len"]!!.jsonPrimitive.double, ZoneGeometry.distM(a, b), 1e-7)
+        }
         // GeoJSON импорты: жұмыс үстеліндегі parseZonesGeojson-мен бірдей
         val ge = out["geojson"]!!.jsonArray
         geo.forEachIndexed { i, g ->

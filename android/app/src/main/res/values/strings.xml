@@ -694,4 +694,21 @@
     <string name="dm_link_manage">Қаулылар…</string>
     <string name="dm_hint_type">Атауын жаза бастаңыз — ресми тізімнен ұсынылады (%1$s).</string>
     <string name="dm_hint_none">«%1$s» ресми тізімде табылмады (%2$s). Атауын басқаша жазып көріңіз (мыс. нөмірсіз не орысша).</string>
+    <string name="zone_rect_title">Дәл өлшемді тіктөртбұрыш / шаршы</string>
+    <string name="zone_rect_l">Ұзындығы, м (1→2)</string>
+    <string name="zone_rect_w">Ені, м (2→3)</string>
+    <string name="zone_rect_sq">Шаршы</string>
+    <string name="zone_rect_az">Бағыты, °</string>
+    <string name="zone_rect_at_center">Нүктелердің ортасы</string>
+    <string name="zone_rect_at_p1">1-нүктеден</string>
+    <string name="zone_rect_at_map">Карта ортасы</string>
+    <string name="zone_rect_from">Фигурадан алу</string>
+    <string name="zone_rect_run">Тіктөртбұрыш салу</string>
+    <string name="zone_rect_err_l">Ұзындығын метрмен енгізіңіз.</string>
+    <string name="zone_rect_err_w">Енін метрмен енгізіңіз.</string>
+    <string name="zone_rect_err_az">Бағыты 0–360° аралығында болуы керек.</string>
+    <string name="zone_rect_confirm">Бар %1$d нүкте тіктөртбұрышпен ауыстырылады. Жалғастырасыз ба?</string>
+    <string name="zone_rect_replace">Ауыстыру</string>
+    <string name="zone_rect_done">Тіктөртбұрыш салынды: %1$s × %2$s м, бағыты %3$s.</string>
+    <string name="zone_rect_done_sq">Шаршы салынды: %1$s × %2$s м, бағыты %3$s.</string>
 </resources>

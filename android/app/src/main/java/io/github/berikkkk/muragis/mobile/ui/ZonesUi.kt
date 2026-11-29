@@ -222,6 +222,8 @@ private fun ZoneEditor(zvm: ZonesViewModel, vm: MainViewModel, controller: MapCo
                 if (d.custom != null) TextButton(onClick = { zvm.clearCustom() }) { Text(stringResource(R.string.zone_clear_custom)) }
             }
 
+            RectTool(zvm, d, vm)
+
             // ---------- Нәтиже ----------
             ChromeLabel(stringResource(R.string.zone_result))
             ZoneResult(result, legal, d)
@@ -260,6 +262,61 @@ private fun ZoneEditor(zvm: ZonesViewModel, vm: MainViewModel, controller: MapCo
     if (askDelete) ConfirmDialog(stringResource(R.string.zone_confirm_delete, title), stringResource(R.string.delete), onConfirm = { d.id?.let { zvm.delete(it) } }, onDismiss = { askDelete = false })
     if (askClear) ConfirmDialog(stringResource(R.string.zone_confirm_clear), stringResource(R.string.zone_clear_points), onConfirm = { zvm.clearPoints() }, onDismiss = { askClear = false })
     if (pickMark) MarkPickDialog(zvm, vm, lang, onPick = { zvm.setMark(it) }, onDismiss = { pickMark = false })
+}
+
+/** Дәл өлшемді тіктөртбұрыш / шаршы: ұзындығы, ені, бағыты (азимут) және орны (нүктелердің ортасы, 1-нүкте не карта ортасы). */
+@Composable
+private fun RectTool(zvm: ZonesViewModel, d: ZoneDraft, vm: MainViewModel) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    var l by rememberSaveable { mutableStateOf("") }
+    var w by rememberSaveable { mutableStateOf("") }
+    var az by rememberSaveable { mutableStateOf("") }
+    var sq by rememberSaveable { mutableStateOf(true) }
+    var at by rememberSaveable { mutableStateOf("center") }
+    var err by remember { mutableStateOf<Int?>(null) }
+    var ask by remember { mutableStateOf<(() -> Unit)?>(null) }
+    TextButton(onClick = { open = !open }) { Text(stringResource(R.string.zone_rect_title) + if (open) " ▴" else " ▾") }
+    if (!open) return
+    fun num(s: String) = s.replace(Regex("\\s+"), "").replace(',', '.').toDoubleOrNull()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Chrome.bg2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(l, { l = it; if (sq) w = it; err = null }, label = { Text(stringResource(R.string.zone_rect_l)) }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(if (sq) l else w, { w = it; err = null }, enabled = !sq, label = { Text(stringResource(R.string.zone_rect_w)) }, singleLine = true, modifier = Modifier.weight(1f))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(sq, { sq = it; if (it) w = l })
+            Text(stringResource(R.string.zone_rect_sq), modifier = Modifier.padding(start = 8.dp).weight(1f), fontSize = 14.sp)
+            OutlinedTextField(az, { az = it; err = null }, label = { Text(stringResource(R.string.zone_rect_az)) }, singleLine = true, modifier = Modifier.width(140.dp))
+        }
+        Segmented(listOf("center" to stringResource(R.string.zone_rect_at_center), "p1" to stringResource(R.string.zone_rect_at_p1), "map" to stringResource(R.string.zone_rect_at_map)), at) { at = it }
+        err?.let { Text(stringResource(it), color = Chrome.rec, fontSize = 13.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (d.pts.size >= 3) BigButton(stringResource(R.string.zone_rect_from), Modifier.weight(1f)) {
+                val s = ZoneGeometry.sides(d.pts)
+                l = ZoneGeoJson.fmtLen(s[0].len); w = ZoneGeoJson.fmtLen(s[1].len); az = ZoneGeoJson.fmtLen(s[0].az); sq = false
+            }
+            BigButton(stringResource(R.string.zone_rect_run), Modifier.weight(1f), primary = true) {
+                val lv = num(l); val wv = if (sq) lv else num(w)
+                val av = if (az.isBlank()) 0.0 else num(az)
+                when {
+                    lv == null || lv <= 0 -> err = R.string.zone_rect_err_l
+                    wv == null || wv <= 0 -> err = R.string.zone_rect_err_w
+                    av == null || av < 0 || av > 360 -> err = R.string.zone_rect_err_az
+                    else -> {
+                        val p = d.pts
+                        val (origin, fromP1) = when {
+                            at == "p1" && p.isNotEmpty() -> p[0] to true
+                            at != "map" && p.isNotEmpty() -> io.github.berikkkk.muragis.core.geo.LatLon(p.sumOf { it.lat } / p.size, p.sumOf { it.lon } / p.size) to false
+                            else -> vm.prefs.value.let { io.github.berikkkk.muragis.core.geo.LatLon(it.lastLat, it.lastLon) } to false
+                        }
+                        val run = { zvm.setRectangle(origin, lv, wv, av % 360, fromP1) }
+                        if (p.isNotEmpty()) ask = run else run()
+                    }
+                }
+            }
+        }
+    }
+    ask?.let { run -> ConfirmDialog(stringResource(R.string.zone_rect_confirm, d.pts.size), stringResource(R.string.zone_rect_replace), onConfirm = run, onDismiss = { ask = null }) }
 }
 
 @Composable

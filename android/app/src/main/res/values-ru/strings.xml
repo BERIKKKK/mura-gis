@@ -686,4 +686,21 @@
     <string name="dm_link_manage">Постановления…</string>
     <string name="dm_hint_type">Начните вводить наименование — будет предложено из официального списка (%1$s).</string>
     <string name="dm_hint_none">«%1$s» не найдено в официальном списке (%2$s). Попробуйте написать иначе (например, без номера или по-казахски).</string>
+    <string name="zone_rect_title">Прямоугольник / квадрат точных размеров</string>
+    <string name="zone_rect_l">Длина, м (1→2)</string>
+    <string name="zone_rect_w">Ширина, м (2→3)</string>
+    <string name="zone_rect_sq">Квадрат</string>
+    <string name="zone_rect_az">Направление, °</string>
+    <string name="zone_rect_at_center">Центр точек</string>
+    <string name="zone_rect_at_p1">От точки 1</string>
+    <string name="zone_rect_at_map">Центр карты</string>
+    <string name="zone_rect_from">Взять из фигуры</string>
+    <string name="zone_rect_run">Построить прямоугольник</string>
+    <string name="zone_rect_err_l">Введите длину в метрах.</string>
+    <string name="zone_rect_err_w">Введите ширину в метрах.</string>
+    <string name="zone_rect_err_az">Направление должно быть в пределах 0–360°.</string>
+    <string name="zone_rect_confirm">Имеющиеся точки (%1$d) будут заменены прямоугольником. Продолжить?</string>
+    <string name="zone_rect_replace">Заменить</string>
+    <string name="zone_rect_done">Прямоугольник построен: %1$s × %2$s м, направление %3$s.</string>
+    <string name="zone_rect_done_sq">Квадрат построен: %1$s × %2$s м, направление %3$s.</string>
 </resources>

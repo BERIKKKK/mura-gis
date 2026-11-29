@@ -181,6 +181,14 @@ class ZonesViewModel(app: Application) : AndroidViewModel(app) {
     fun movePoint(i: Int, lat: Double, lon: Double) { setPts(_draft.value.pts.mapIndexed { k, p -> if (k == i) LatLon(lat, lon) else p }) }
     fun undo() { if (history.isNotEmpty()) setDraft(_draft.value.copy(pts = history.removeAt(history.size - 1))) }
     fun clearPoints() = setPts(emptyList())
+
+    /** Дәл өлшемді тіктөртбұрыш / шаршы (жұмыс үстеліндегі «Тіктөртбұрыш салу»): бар нүктелер ауыстырылады. */
+    fun setRectangle(origin: LatLon, l: Double, w: Double, az: Double, fromP1: Boolean) {
+        val p = ZoneGeometry.rectangle(origin, l, w, az, fromP1)
+        setPts(p)
+        Geo.bounds(p)?.let { _focus.tryEmit(it) }
+        msg(if (l == w) R.string.zone_rect_done_sq else R.string.zone_rect_done, ZoneGeoJson.fmtLen(l), ZoneGeoJson.fmtLen(w), ZoneGeoJson.fmtAz(az))
+    }
     fun clearCustom() = setDraft(_draft.value.copy(custom = null))
 
     /* ---------- Мәліметтер ---------- */

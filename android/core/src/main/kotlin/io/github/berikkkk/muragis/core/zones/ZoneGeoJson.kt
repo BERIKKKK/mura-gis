@@ -184,6 +184,13 @@ object ZoneGeoJson {
     /** fmtM: бір ондық таңбаға дейін, үтірмен («12,5», «40»). */
     fun fmtM(v: Double): String = fmtJs(ZoneGeometry.toFixed(v, 1)).replace('.', ',')
 
+    /** fmtLen: 2 ондық таңба, үтірмен («30,00»). */
+    fun fmtLen(v: Double): String = java.math.BigDecimal(v).setScale(2, java.math.RoundingMode.HALF_UP).toPlainString().replace('.', ',')
+
+    /** fmtAz: 0–360°, бір ондық таңба («37,5°»). */
+    fun fmtAz(a: Double): String { var v = ZoneGeometry.toFixed(((a % 360) + 360) % 360, 1); if (v >= 360) v = 0.0
+        return java.math.BigDecimal(v).setScale(1, java.math.RoundingMode.HALF_UP).toPlainString().replace('.', ',') + "°" }
+
     /** fmtHa: 4 ондық таңбаға дейін, үтірмен. */
     fun fmtHa(v: Double): String = fmtJs(ZoneGeometry.toFixed(v, 4)).replace('.', ',')
 }

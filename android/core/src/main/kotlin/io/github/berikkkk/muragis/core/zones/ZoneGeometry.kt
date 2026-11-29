@@ -281,6 +281,30 @@ object ZoneGeometry {
         ))
     }
 
+    /* ---------- Өлшеу көмекшілері және дәл өлшемді тіктөртбұрыш (app.js: bearing, distM, sides, rectangle) ---------- */
+    private const val DEG = PI / 180
+    private fun norm360(a: Double) = ((a % 360) + 360) % 360
+
+    /** a → b азимуты, градус. */
+    fun bearing(a: LatLon, b: LatLon): Double { val q = Proj(listOf(a)).fwd(b); return norm360(atan2(q.x, q.y) / DEG) }
+    /** a мен b арасы, метр. */
+    fun distM(a: LatLon, b: LatLon): Double { val pr = Proj(listOf(a, b)); val p = pr.fwd(a); val q = pr.fwd(b); return hypot(q.x - p.x, q.y - p.y) }
+
+    data class Side(val i: Int, val az: Double, val len: Double)
+    /** Шекараның қабырғалары: i-нүктеден келесіге (нүкте ≥ 3 болса — тұйық). */
+    fun sides(p: List<LatLon>): List<Side> {
+        val n = p.size; val m = if (n >= 3) n else n - 1
+        return (0 until maxOf(0, m)).map { i -> val a = p[i]; val b = p[(i + 1) % n]; Side(i, bearing(a, b), distM(a, b)) }
+    }
+
+    /** Тіктөртбұрыштың 4 бұрышы: 1→2 — [az] бағытында [l] метр, 2→3 — az+90° бағытында [w] метр; [fromP1] — [origin] 1-нүкте (әйтпесе ортасы). */
+    fun rectangle(origin: LatLon, l: Double, w: Double, az: Double, fromP1: Boolean): List<LatLon> {
+        val pr = Proj(listOf(origin))
+        val u = doubleArrayOf(sin(az * DEG), cos(az * DEG)); val v = doubleArrayOf(sin((az + 90) * DEG), cos((az + 90) * DEG))
+        val o = if (fromP1) doubleArrayOf(0.0, 0.0) else doubleArrayOf(-u[0] * l / 2 - v[0] * w / 2, -u[1] * l / 2 - v[1] * w / 2)
+        return listOf(0.0 to 0.0, l to 0.0, l to w, 0.0 to w).map { (a, b) -> pr.inv(Pt(o[0] + u[0] * a + v[0] * b, o[1] + u[1] * a + v[1] * b)) }
+    }
+
     /** Гектар (жұмыс үстеліндегі roundHa): ≥ 0,1 га — 2, ≥ 0,01 — 3, әйтпесе 4 ондық таңба. */
     fun roundHa(m2: Double): Double {
         val v = m2 / 10000
