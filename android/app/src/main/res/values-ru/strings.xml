@@ -747,4 +747,5 @@
     <string name="zone_compass_hint_r">Циркуль: нажмите точку радиуса.</string>
     <string name="zone_azimuth">азимут</string>
     <string name="zone_measure_clear">Очистить измерения</string>
+    <string name="msg_import_plan">Объекты плана: добавлено %1$d, обновлено %2$d</string>
 </resources>

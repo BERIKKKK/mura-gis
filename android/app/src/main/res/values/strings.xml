@@ -755,4 +755,5 @@
     <string name="zone_compass_hint_r">Циркуль: радиус нүктесін басыңыз.</string>
     <string name="zone_azimuth">азимут</string>
     <string name="zone_measure_clear">Өлшемдерді тазалау</string>
+    <string name="msg_import_plan">Жоспар нысандары: қосылды %1$d, жаңартылды %2$d</string>
 </resources>
