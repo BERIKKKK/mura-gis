@@ -38,7 +38,7 @@ object NipdExport {
 
     /** Схеманы оқу және тексеру (checkSchema). Қате болса — [IllegalArgumentException] (хабарлары — тізім). */
     fun parseSchema(text: String): Schema {
-        val o = io.github.berikkkk.muragis.core.io.JSON.parseToJsonElement(text.removePrefix("﻿")) as? JsonObject
+        val o = io.github.berikkkk.muragis.core.io.JSON.parseToJsonElement(text.removePrefix("\uFEFF")) as? JsonObject
             ?: throw IllegalArgumentException("Схемада fields тізімі жоқ.")
         val fa = o["fields"] as? JsonArray
         if (fa == null || fa.isEmpty()) throw IllegalArgumentException("Схемада fields тізімі жоқ.")

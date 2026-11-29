@@ -20,7 +20,7 @@ internal object Xml {
         runCatching { f.setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
         runCatching { f.isExpandEntityReferences = false }
         return try {
-            f.newDocumentBuilder().parse(InputSource(StringReader(str.removePrefix("﻿"))))
+            f.newDocumentBuilder().parse(InputSource(StringReader(str.removePrefix("\uFEFF"))))
         } catch (e: Exception) {
             throw FormatException("xml", "$kind: XML error")
         }

@@ -333,7 +333,7 @@ class ZonesViewModel(app: Application) : AndroidViewModel(app) {
             msg(R.string.zone_imported, r.added, r.updated, r.skipped)
             return@io
         }
-        val parsed = try { ZoneGeoJson.parse(Json.parseToJsonElement(text.removePrefix("﻿")), name.ifBlank { "Ескерткіш" }, lang) }
+        val parsed = try { ZoneGeoJson.parse(Json.parseToJsonElement(text.removePrefix("\uFEFF")), name.ifBlank { "Ескерткіш" }, lang) }
         catch (e: IllegalArgumentException) { msg(if (e.message == "NO_GEOMETRY") R.string.zone_err_no_geometry else R.string.err_json, error = true); return@io }
         catch (e: Exception) { msg(R.string.err_json, error = true); return@io }
         val pts = parsed.map { p -> p.copy(pts = p.pts.take(ZoneRecords.MAX_PTS)) }

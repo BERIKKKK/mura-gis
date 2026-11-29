@@ -165,7 +165,7 @@ object ZoneRecords {
 
     /** Жұмыс үстеліндегі «Сақталған аймақтар» JSON экспорты ({ items } не тізім) — импорт үшін. */
     fun parseList(text: String): List<ZoneRecord> {
-        val j = io.github.berikkkk.muragis.core.io.JSON.parseToJsonElement(text.removePrefix("﻿"))
+        val j = io.github.berikkkk.muragis.core.io.JSON.parseToJsonElement(text.removePrefix("\uFEFF"))
         val arr = (j as? JsonArray) ?: ((j as? JsonObject)?.get("items") as? JsonArray) ?: return emptyList()
         return arr.mapNotNull { (it as? JsonObject)?.takeIf { o -> o["id"] != null && o["pts"] is JsonArray }?.let(::fromJson) }
     }

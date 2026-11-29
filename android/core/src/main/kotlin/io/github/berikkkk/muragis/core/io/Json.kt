@@ -12,7 +12,7 @@ internal val JSON = Json { prettyPrint = false }
 internal val JSON_PRETTY = Json { prettyPrint = true }
 
 internal fun parseJson(text: String): JsonElement = try {
-    JSON.parseToJsonElement(text.removePrefix("﻿"))
+    JSON.parseToJsonElement(text.removePrefix("\uFEFF"))
 } catch (e: Exception) {
     throw FormatException("json", "JSON error")
 }
