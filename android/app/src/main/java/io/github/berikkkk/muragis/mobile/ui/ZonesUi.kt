@@ -298,8 +298,8 @@ private fun ZoneResult(result: ZoneGeometry.Outcome?, legal: ZoneLegal.Check?, d
                 ZoneLegal.Status.OUTSIDE -> stringResource(R.string.zone_legal_outside)
                 ZoneLegal.Status.NARROW -> stringResource(R.string.zone_legal_narrow, ZoneGeoJson.fmtM(x.min), ZoneGeoJson.fmtM(x.req ?: 0.0))
                 ZoneLegal.Status.WIDE -> stringResource(R.string.zone_legal_wide, ZoneGeoJson.fmtM(x.med), ZoneGeoJson.fmtM(x.req ?: 0.0))
-                ZoneLegal.Status.OK -> if (x.req == null) stringResource(R.string.zone_legal_norule, ZoneGeoJson.fmtM(x.med))
-                    else stringResource(R.string.zone_legal_match, ZoneGeoJson.fmtM(x.med), ZoneGeoJson.fmtM(x.req))
+                ZoneLegal.Status.OK -> x.req.let { req -> if (req == null) stringResource(R.string.zone_legal_norule, ZoneGeoJson.fmtM(x.med))
+                    else stringResource(R.string.zone_legal_match, ZoneGeoJson.fmtM(x.med), ZoneGeoJson.fmtM(req)) }
             }, fontSize = 13.sp, color = Chrome.dim)
         }
     }
@@ -349,7 +349,7 @@ private fun ZoneFields(zvm: ZonesViewModel, d: ZoneDraft) {
                     modifier = Modifier.weight(1f).bringIntoViewOnFocus())
             }
         }
-        if (rule.d != null) TextButton(onClick = { zvm.applyRule() }) { Text(stringResource(R.string.zone_apply_rule, ZoneGeoJson.fmtM(rule.d))) }
+        rule.d?.let { rd -> TextButton(onClick = { zvm.applyRule() }) { Text(stringResource(R.string.zone_apply_rule, ZoneGeoJson.fmtM(rd))) } }
     }
 }
 
