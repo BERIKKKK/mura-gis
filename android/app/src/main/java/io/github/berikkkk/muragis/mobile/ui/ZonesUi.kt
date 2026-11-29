@@ -89,11 +89,18 @@ fun ZonesPanel(zvm: ZonesViewModel, vm: MainViewModel, controller: MapController
     val page by zvm.page.collectAsState()
     ChromeTheme {
         Surface(color = Chrome.bg, contentColor = Chrome.fg, modifier = modifier) {
+          Column {
+            val working by zvm.working.collectAsState()
+            working?.let { w ->
+                Text(w, fontSize = 13.sp, color = Chrome.dim, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp))
+                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp))
+            }
             when (page) {
                 ZonePage.LIST -> ZoneList(zvm, vm, controller, act)
                 ZonePage.EDIT -> ZoneEditor(zvm, vm, controller, act)
                 null -> {}
             }
+          }
         }
     }
     val nipd by zvm.nipd.collectAsState()
@@ -119,6 +126,8 @@ private fun ZoneList(zvm: ZonesViewModel, vm: MainViewModel, controller: MapCont
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) zvm.importFile(uri) }
     val saveGeo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/geo+json")) { uri -> if (uri != null) zvm.exportGeoJson(uri, true, false) }
     val list = saved.filter { q.isBlank() || it.f("name").contains(q, true) || it.f("name_ru").contains(q, true) || it.f("district").contains(q, true) }
+    var docOpen by remember { mutableStateOf(false) }
+    if (docOpen) DocDialog(zvm, combined = true, onDismiss = { docOpen = false })
     Column(Modifier.fillMaxSize()) {
         PanelHeader(stringResource(R.string.zones_title), null) { zvm.close() }
         Column(Modifier.padding(horizontal = 14.dp)) {
@@ -146,6 +155,7 @@ private fun ZoneList(zvm: ZonesViewModel, vm: MainViewModel, controller: MapCont
                 BigButton(stringResource(R.string.zone_export_geo_all), Modifier.weight(1f)) { saveGeo.launch(zvm.suggestedGeoName(true)) }
                 BigButton(stringResource(R.string.nipd_export_all), Modifier.weight(1f)) { zvm.openNipd(true) }
             }
+            BigButton(stringResource(R.string.zone_doc_combined), Modifier.fillMaxWidth(), primary = true) { docOpen = true }
         }
     }
 }
@@ -171,6 +181,8 @@ private fun ZoneEditor(zvm: ZonesViewModel, vm: MainViewModel, controller: MapCo
     var coordText by rememberSaveable { mutableStateOf("") }
     var coordErr by remember { mutableStateOf(false) }
     var full by rememberSaveable { mutableStateOf(false) }
+    var docOpen by remember { mutableStateOf(false) }
+    if (docOpen) DocDialog(zvm, combined = false, onDismiss = { docOpen = false })
     val saveGeo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/geo+json")) { uri -> if (uri != null) zvm.exportGeoJson(uri, false, full) }
     val leave: (() -> Unit) -> Unit = { then -> if (dirty && d.pts.isNotEmpty()) askLeave = then else then() }
     val lang = prefs.dataLang
@@ -253,6 +265,7 @@ private fun ZoneEditor(zvm: ZonesViewModel, vm: MainViewModel, controller: MapCo
                 TextButton(onClick = { full = false; saveGeo.launch(zvm.suggestedGeoName(false)) }, enabled = result is ZoneGeometry.Outcome.Ok) { Text(stringResource(R.string.zone_export_geo)) }
                 TextButton(onClick = { full = true; saveGeo.launch(zvm.suggestedGeoName(false)) }, enabled = result is ZoneGeometry.Outcome.Ok) { Text(stringResource(R.string.zone_export_geo_full)) }
                 TextButton(onClick = { zvm.openNipd(false) }, enabled = d.pts.size >= 3) { Text(stringResource(R.string.nipd_export)) }
+                TextButton(onClick = { docOpen = true }, enabled = result is ZoneGeometry.Outcome.Ok) { Text(stringResource(R.string.zone_doc_single)) }
                 if (d.id != null) TextButton(onClick = { askDelete = true }) { Icon(Icons.Filled.Delete, null, tint = Chrome.rec); Text(stringResource(R.string.delete), color = Chrome.rec) }
             }
         }
@@ -491,5 +504,72 @@ private fun NipdDialog(zvm: ZonesViewModel, st: NipdState) {
             }
         },
         dismissButton = { TextButton(onClick = { zvm.closeNipd() }) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/* ======================= DOCX құжаты және сызба ======================= */
+
+/**
+ * Құжат терезесі: [combined] — бірнеше сақталған аймақтан бір DOCX (әр ескерткішке екі қосымша, қаулы белгісімен),
+ * әйтпесе ағымдағы аймақтың DOCX-і не PNG сызбасы. Тілі, координаттар кестесі, сызба фоны (спутник / OSM — онлайн).
+ */
+@Composable
+private fun DocDialog(zvm: ZonesViewModel, combined: Boolean, onDismiss: () -> Unit) {
+    val init = remember { zvm.docOptions() }
+    val saved by zvm.saved.collectAsState()
+    var lang by remember { mutableStateOf(init.lang) }
+    var coords by remember { mutableStateOf(init.coordTable) }
+    var sat by remember { mutableStateOf(init.sat) }
+    var start by remember { mutableStateOf(init.start.toString()) }
+    var decree by remember(lang) { mutableStateOf(zvm.decreeFor(lang).ifBlank { io.github.berikkkk.muragis.core.zones.ZoneDoc.decreeDefault(lang) }) }
+    var sel by remember { mutableStateOf(saved.map { it.id }.toSet()) }
+    fun opts() = ZonesViewModel.DocOptions(lang, coords, sat, start.toIntOrNull()?.coerceAtLeast(1) ?: 1,
+        decree.trim().takeIf { it != io.github.berikkkk.muragis.core.zones.ZoneDoc.decreeDefault(lang) }.orEmpty())
+    val docx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")) { uri ->
+        if (uri != null) { if (combined) zvm.exportCombined(uri, sel, opts()) else zvm.exportDocx(uri, opts()); onDismiss() }
+    }
+    val png = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri -> if (uri != null) { zvm.exportScheme(uri, sat); onDismiss() } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (combined) R.string.zone_doc_combined else R.string.zone_doc_single)) },
+        text = {
+            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.zone_doc_lang), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Segmented(listOf(Lang.KK to langName(Lang.KK), Lang.RU to langName(Lang.RU)), lang) { lang = it }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(coords, { coords = it }); Text(stringResource(R.string.zone_doc_coords), fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
+                }
+                Text(stringResource(R.string.zone_doc_bg), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Segmented(listOf(true to stringResource(R.string.zone_doc_bg_sat), false to stringResource(R.string.zone_doc_bg_osm)), sat) { sat = it }
+                Text(stringResource(R.string.zone_doc_bg_note), color = Chrome.dim, fontSize = 12.sp)
+                if (combined) {
+                    OutlinedTextField(start, { start = it.filter(Char::isDigit).take(4) }, singleLine = true, label = { Text(stringResource(R.string.zone_doc_start)) },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(decree, { decree = it }, minLines = 3, label = { Text(stringResource(R.string.zone_doc_decree)) }, modifier = Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.zone_doc_decree_note), color = Chrome.dim, fontSize = 12.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.zone_doc_selected, sel.size, saved.size), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { sel = if (sel.size == saved.size) emptySet() else saved.map { it.id }.toSet() }) {
+                            Text(stringResource(if (sel.size == saved.size) R.string.zone_doc_none else R.string.zone_doc_all))
+                        }
+                    }
+                    saved.forEach { z ->
+                        Row(Modifier.fillMaxWidth().clickable { sel = if (z.id in sel) sel - z.id else sel + z.id }, verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(z.id in sel, { on -> sel = if (on) sel + z.id else sel - z.id })
+                            Text(z.name(lang).ifBlank { "—" } + if (z.f("district").isNotBlank()) " · " + z.f("district") else "", fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                if (!combined) TextButton(onClick = { png.launch(zvm.suggestedSchemeName()) }) { Text(stringResource(R.string.zone_doc_png)) }
+                TextButton(enabled = !combined || sel.isNotEmpty(), onClick = {
+                    docx.launch(if (combined) zvm.suggestedCombinedName(lang, start.toIntOrNull() ?: 1, sel.size) else zvm.suggestedDocName(lang))
+                }) { Text(stringResource(R.string.zone_doc_save)) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

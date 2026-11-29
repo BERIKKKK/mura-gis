@@ -13,6 +13,8 @@ import io.github.berikkkk.muragis.core.model.Ids
 import io.github.berikkkk.muragis.core.model.Lang
 import io.github.berikkkk.muragis.core.model.Monument
 import io.github.berikkkk.muragis.core.zones.NipdExport
+import io.github.berikkkk.muragis.core.zones.ZoneDoc
+import io.github.berikkkk.muragis.mobile.map.ZoneScheme
 import io.github.berikkkk.muragis.core.zones.ZoneGeoJson
 import io.github.berikkkk.muragis.core.zones.ZoneGeometry
 import io.github.berikkkk.muragis.core.zones.ZoneLegal
@@ -305,6 +307,95 @@ class ZonesViewModel(app: Application) : AndroidViewModel(app) {
     fun suggestedGeoName(all: Boolean): String {
         val l = g.settings.prefs.value.exportLang
         return (if (all) (if (l == Lang.RU) "Охранные_зоны" else "Қорғау_аймақтары") else ZoneGeoJson.fileBase(ZoneGeoJson.monumentName(_draft.value.fields, l), l)) + ".geojson"
+    }
+
+    /* ---------- DOCX құжаты және сызба (жұмыс үстеліндегі «DOCX», «PNG», «Біріктірілген құжат») ---------- */
+
+    /** Құжат баптаулары (соңғы таңдау есте қалады). [start] — бірінші қосымшаның нөмірі, [decree] — қосымша белгісінің мәтіні (бос — әдепкі). */
+    data class DocOptions(val lang: Lang, val coordTable: Boolean = false, val sat: Boolean = true, val start: Int = 1, val decree: String = "")
+
+    fun docOptions() = DocOptions(Lang.of(sp.getString("doc_lang", g.settings.prefs.value.exportLang.code)), sp.getBoolean("doc_coords", false),
+        sp.getBoolean("doc_sat", true), sp.getInt("doc_start", 1), sp.getString("doc_decree_" + sp.getString("doc_lang", "kk"), "").orEmpty())
+    fun decreeFor(l: Lang) = sp.getString("doc_decree_" + l.code, "").orEmpty()
+    private fun keepDoc(o: DocOptions) {
+        sp.edit().putString("doc_lang", o.lang.code).putBoolean("doc_coords", o.coordTable).putBoolean("doc_sat", o.sat).putInt("doc_start", o.start)
+            .putString("doc_decree_" + o.lang.code, o.decree).apply()
+    }
+
+    private val _working = MutableStateFlow<String?>(null); val working: StateFlow<String?> = _working
+
+    private fun satAttr() = getApplication<Application>().getString(R.string.zone_sat_attr)
+
+    /** Құжат тілінде толтырылмаған мәліметтер (атауы, орны, сипаттамасы) — орнына екінші тілдегісі алынады (warnMissing). */
+    private fun missing(f: Map<String, String>, l: Lang) = listOf("name", "place", "desc").any { k ->
+        f[k + if (l == Lang.RU) "_ru" else ""].orEmpty().isBlank() && ZoneRecords.field(f, k, l).isNotBlank()
+    }
+
+    private fun write(uri: Uri, bytes: ByteArray) {
+        getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("output")
+    }
+
+    fun suggestedDocName(l: Lang) = ZoneDoc.fileName(ZoneDoc.info(_draft.value.fields, l).name, l)
+    fun suggestedSchemeName() = ZoneGeoJson.fileBase(ZoneDoc.info(_draft.value.fields, g.settings.prefs.value.exportLang).name, g.settings.prefs.value.exportLang) + ".png"
+    fun suggestedCombinedName(l: Lang, start: Int, n: Int) =
+        (if (l == Lang.RU) "Охранные_зоны_приложения_" else "Қорғау_аймақтары_") + start + "–" + (start + 2 * n - 1) + (if (l == Lang.RU) "" else "-қосымшалар") + ".docx"
+
+    /** Ағымдағы аймақтың жеке DOCX-і (қосымша белгісінсіз). */
+    fun exportDocx(uri: Uri, o: DocOptions) = io {
+        keepDoc(o)
+        val r = result.value as? ZoneGeometry.Outcome.Ok ?: run { msg(R.string.zone_err_not_computed, error = true); return@io }
+        _working.value = getApplication<Application>().getString(R.string.zone_doc_making)
+        try {
+            val t = ZoneDoc.text(r.r, ZoneDoc.info(_draft.value.fields, o.lang))
+            val img = ZoneScheme.render(r.r, o.sat, satAttr())
+            val body = ZoneDoc.sectionXml(t, r.r, img.img, 1, ZoneDoc.SectionOpt(first = true, coordTable = o.coordTable), ZoneScheme.measure)
+            write(uri, ZoneDoc.pack(body, listOf(img.jpeg()), t.title, o.lang, Ids.now()))
+            img.bitmap.recycle()
+            if (missing(_draft.value.fields, o.lang)) msg(if (o.lang == Lang.RU) R.string.zone_doc_missing_ru else R.string.zone_doc_missing_kk, 1, error = true)
+            msg(if (img.tilesFailed) R.string.zone_doc_saved_nobg else R.string.zone_doc_saved)
+        } finally { _working.value = null }
+    }
+
+    /** Сызба суреті (PNG). */
+    fun exportScheme(uri: Uri, sat: Boolean) = io {
+        val r = result.value as? ZoneGeometry.Outcome.Ok ?: run { msg(R.string.zone_err_not_computed, error = true); return@io }
+        _working.value = getApplication<Application>().getString(R.string.zone_doc_making)
+        try {
+            val img = ZoneScheme.render(r.r, sat, satAttr())
+            write(uri, img.png()); img.bitmap.recycle()
+            msg(if (img.tilesFailed) R.string.zone_doc_saved_nobg else R.string.zone_scheme_saved)
+        } finally { _working.value = null }
+    }
+
+    /**
+     * Бірнеше сақталған аймақтан бір DOCX (buildCombined): әр ескерткішке екі қосымша — тақ нөмір мәтін беті, жұп нөмір
+     * сызба беті; рет — аудан, содан кейін атау. Аймақтары есептелмеген жазбалар өткізіледі.
+     */
+    fun exportCombined(uri: Uri, ids: Set<String>, o: DocOptions) = io {
+        keepDoc(o)
+        val list = ZoneDoc.sortRecords(g.store.zones().filter { it.id in ids }, o.lang)
+        val sb = StringBuilder(); val pics = ArrayList<ByteArray>(); var k = 0; var skipped = 0; var nobg = false
+        try {
+            for (rec in list) {
+                _working.value = getApplication<Application>().getString(R.string.zone_doc_progress, k + skipped + 1, list.size, rec.name(o.lang))
+                val rk = ZoneGeometry.compute(rec.pts, rec.dists.map { if (it.isNaN()) 0.0 else it }, rec.custom, _method.value)
+                if (rk !is ZoneGeometry.Outcome.Ok || rec.dists.any { it.isNaN() }) { skipped++; continue }
+                val t = ZoneDoc.text(rk.r, ZoneDoc.info(rec.fields, o.lang))
+                val img = ZoneScheme.render(rk.r, o.sat, satAttr())
+                nobg = nobg || img.tilesFailed
+                pics += img.jpeg(); val im = img.img; img.bitmap.recycle()
+                val n = o.start + 2 * k
+                sb.append(ZoneDoc.sectionXml(t, rk.r, im, pics.size, ZoneDoc.SectionOpt(first = k == 0, appendix = n to n + 1, decree = o.decree.ifBlank { null }, coordTable = o.coordTable), ZoneScheme.measure))
+                k++
+            }
+            if (k == 0) { msg(R.string.zone_err_not_computed, error = true); return@io }
+            val title = if (o.lang == Lang.RU) "Охранные зоны, приложения ${o.start}–${o.start + 2 * k - 1}" else "Қорғау аймақтары, ${o.start}–${o.start + 2 * k - 1}-қосымшалар"
+            write(uri, ZoneDoc.pack(sb.toString(), pics, title, o.lang, Ids.now()))
+            val miss = list.count { missing(it.fields, o.lang) }
+            if (miss > 0) msg(if (o.lang == Lang.RU) R.string.zone_doc_missing_ru else R.string.zone_doc_missing_kk, miss, error = true)
+            msg(R.string.zone_doc_combined_saved, k, o.start + 2 * k - 1, skipped)
+            if (nobg) msg(R.string.zone_doc_saved_nobg)
+        } finally { _working.value = null }
     }
 
     /* ---------- НИПД GeoJSON экспорты (nipd-exporter плагинінің функционалы, кіріктірілген) ---------- */
