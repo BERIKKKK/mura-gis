@@ -21,6 +21,8 @@ class MainActivity : AppCompatActivity() {
     val zones: ZonesViewModel by viewModels()
     /** Кіріктірілген «Атау сәйкестендіргіш» (decree-matcher плагинінің функционалы) — тек планшет. */
     val decrees: DecreesViewModel by viewModels()
+    /** «Жоспар» модулі — тек планшет режимінде. */
+    val zhospar: ZhosparViewModel by viewModels()
     private lateinit var mapView: MapView
     private var afterLocationGrant: (() -> Unit)? = null
 

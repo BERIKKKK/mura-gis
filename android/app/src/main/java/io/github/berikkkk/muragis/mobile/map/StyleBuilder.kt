@@ -30,6 +30,9 @@ object StyleBuilder {
     const val SRC_ZONES = "zones"
     const val SRC_ZONE_PTS = "zone-pts"
     /** Өлшеу құралдары (сызғыш, циркуль): сызықтар (`k` = 1 — уақытша) және нүктелер. */
+    /** «Жоспар» нысандары (тек планшет): контурлар (`sel` = 1 — таңдалғаны) және тірек нүктелері; еркін контурдың жобасы. */
+    const val SRC_PJ = "pj"
+    const val SRC_PJ_PTS = "pj-pts"
     const val SRC_MEASURE = "measure"
     const val SRC_MEASURE_PTS = "measure-pts"
     const val LYR_PLACES = "place-point"
@@ -86,7 +89,7 @@ object StyleBuilder {
 
         sources.put(SRC_ROUTES, geo()).put(SRC_EDIT, geo()).put(SRC_EDIT_PTS, geo()).put(SRC_MON, geo(cluster)).put(SRC_SEL, geo()).put(SRC_LOC, geo())
             .put(SRC_PLAN, geo()).put(SRC_PLAN_PTS, geo()).put(SRC_TRACK, geo()).put(SRC_PIN, geo())
-            .put(SRC_PLACES, geo()).put(SRC_PLACE_SEL, geo()).put(SRC_ZONES, geo()).put(SRC_ZONE_PTS, geo()).put(SRC_MEASURE, geo()).put(SRC_MEASURE_PTS, geo())
+            .put(SRC_PLACES, geo()).put(SRC_PLACE_SEL, geo()).put(SRC_ZONES, geo()).put(SRC_ZONE_PTS, geo()).put(SRC_MEASURE, geo()).put(SRC_MEASURE_PTS, geo()).put(SRC_PJ, geo()).put(SRC_PJ_PTS, geo())
 
         // Қорғау аймақтары: ескерткіш аумағы — жартылай мөлдір жасыл, аймақтар — түсті шекара (desktop-тағы түстер)
         layers.put(JSONObject().put("id", "zones-fill").put("type", "fill").put("source", SRC_ZONES).put("filter", arr("==", arr("get", "k"), 0))
@@ -95,6 +98,17 @@ object StyleBuilder {
             .put("paint", JSONObject().put("line-color", "#FFFFFF").put("line-width", 4.5).put("line-opacity", 0.7)))
         layers.put(JSONObject().put("id", "zones-line").put("type", "line").put("source", SRC_ZONES)
             .put("paint", JSONObject().put("line-color", arr("get", "color")).put("line-width", 2.5)))
+        // «Жоспар» нысандары: қоңыр контур (desktop сызбасындағыдай), таңдалғаны — қалың көк; жоба (еркін контур) — үзік
+        layers.put(JSONObject().put("id", "pj-fill").put("type", "fill").put("source", SRC_PJ).put("filter", arr("==", arr("geometry-type"), "Polygon"))
+            .put("paint", JSONObject().put("fill-color", arr("case", arr("==", arr("get", "sel"), 1), "#1971C2", "#8B5A2B")).put("fill-opacity", 0.18)))
+        layers.put(JSONObject().put("id", "pj-line").put("type", "line").put("source", SRC_PJ).put("filter", arr("!=", arr("get", "draft"), 1))
+            .put("paint", JSONObject().put("line-color", arr("case", arr("==", arr("get", "sel"), 1), "#1971C2", "#6B3E1A"))
+                .put("line-width", arr("case", arr("==", arr("get", "sel"), 1), 3.5, 2))))
+        layers.put(JSONObject().put("id", "pj-draft").put("type", "line").put("source", SRC_PJ).put("filter", arr("==", arr("get", "draft"), 1))
+            .put("paint", JSONObject().put("line-color", "#1971C2").put("line-width", 3).put("line-dasharray", arr(2, 1.5))))
+        layers.put(JSONObject().put("id", "pj-pts").put("type", "circle").put("source", SRC_PJ_PTS)
+            .put("paint", JSONObject().put("circle-radius", arr("case", arr("==", arr("get", "sel"), 1), 6, 4)).put("circle-color", arr("case", arr("==", arr("get", "sel"), 1), "#1971C2", "#6B3E1A"))
+                .put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 1.5)))
         // Өлшемдер: қара астар + ақ үзік сызық (desktop-тағыдай), нүктелер — ақ дөңгелек
         layers.put(JSONObject().put("id", "measure-casing").put("type", "line").put("source", SRC_MEASURE)
             .put("paint", JSONObject().put("line-color", "#000000").put("line-width", 5).put("line-opacity", 0.6)))

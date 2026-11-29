@@ -124,6 +124,8 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
     val tablet = isTablet()
     val zvm = act.zones
     val zpage by zvm.page.collectAsState()
+    val pvm = act.zhospar
+    val ppage by pvm.page.collectAsState()
     val tabletState = rememberUpdatedState(tablet)
 
     /** Оқиғалар ішінен MapController-ге сілтеме (ол оқиғалармен бірге құрылады). */
@@ -133,6 +135,7 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
         MapController(ctx, mapView, object : MapEvents {
             override fun onMapTap(lat: Double, lon: Double) {
                 when {
+                    planTaps() -> pvm.mapTap(LatLon(lat, lon))
                     zoneTaps() -> if (zvm.tool.value == ZoneTool.POINTS) zvm.addPoint(lat, lon) else zvm.measureTap(ctrlRef[0]?.snap(lat, lon, zvm.snapCandidates()) ?: LatLon(lat, lon))
                     vm.edit.value != null -> vm.addPoint(lat, lon)
                     else -> { vm.select(null); vm.selectRoute(null); vm.selectPlace(null) }
@@ -154,7 +157,9 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
             override fun onUserGesture() = vm.setFollow(false)
             override fun onBearing(bearing: Double) { if (abs(bearing.toFloat() - bearingState.floatValue) > 0.5f || bearing == 0.0) bearingState.floatValue = bearing.toFloat() }
             override fun onPinTap() = vm.openSheet(Sheet.Pin)
-            override fun capturesTaps() = zoneTaps()
+            override fun capturesTaps() = zoneTaps() || planTaps()
+            /** «Жоспар»: тірек нүктесін не еркін контурдың төбесін қою режимі (планшет). */
+            private fun planTaps() = tabletState.value && pvm.page.value == ZhosparPage.EDIT && pvm.tap.value != ZhosparTap.NONE && vm.edit.value == null && vm.pick.value == null
             // Өлшеу кезінде нүктелер сүйретілмейді — басу оларға магниттеледі
             override fun canDragZoneVertices() = tabletState.value && zvm.page.value == ZonePage.EDIT && zvm.tool.value == ZoneTool.POINTS &&
                 vm.edit.value == null && vm.pick.value == null
@@ -266,6 +271,27 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
     }
     LaunchedEffect(mapReady) { if (mapReady) zvm.focus.collect { controller.fit(it, 96) } }
     LaunchedEffect(Unit) { zvm.marksChanged.collect { vm.reloadAll() } }
+    // «Жоспар» картада: таңдалған ескерткіштің нысандары (контур не тірек нүктесі), өңделіп жатқаны — көк
+    LaunchedEffect(mapReady) { if (mapReady) pvm.focus.collect { controller.fit(it, 96) } }
+    LaunchedEffect(Unit) { pvm.messages.collect { m -> snack.showSnackbar(ctx.getString(m.res, *m.args.toTypedArray())) } }
+    val pobjects by pvm.objects.collectAsState()
+    val pdraft by pvm.draft.collectAsState()
+    LaunchedEffect(mapReady, tablet, ppage, pobjects, pdraft) {
+        if (!mapReady) return@LaunchedEffect
+        if (tablet && ppage != null && ppage != ZhosparPage.PICK) {
+            val selId = pdraft?.let { io.github.berikkkk.muragis.core.plan.PlanData.s(it, "id") }
+            val shown = pobjects.filter { io.github.berikkkk.muragis.core.plan.PlanData.s(it, "id") != selId } + listOfNotNull(pdraft)
+            val rings = ArrayList<Pair<List<LatLon>, Boolean>>(); val pts = ArrayList<Pair<LatLon, Boolean>>()
+            for (o in shown) {
+                val sel = o === pdraft
+                val c = runCatching { io.github.berikkkk.muragis.core.plan.PlanData.contour(o) }.getOrNull()
+                if (c != null && c.size >= 3) rings += c.map { LatLon(it[0], it[1]) } to sel
+                pvm.point(o)?.let { pts += it to sel }
+            }
+            val draftLine = if (pdraft != null && io.github.berikkkk.muragis.core.plan.PlanData.s(pdraft!!, "shape") == "free") pvm.contourPts() else emptyList()
+            controller.setPlanObjects(rings, pts, draftLine)
+        } else controller.setPlanObjects(emptyList(), emptyList(), emptyList())
+    }
     // Өлшемдер картада (тек өңдеу беті ашық тұрғанда)
     val zmeasures by zvm.measures.collectAsState()
     val zpending by zvm.pending.collectAsState()
@@ -309,6 +335,13 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
         }
     }
 
+    BackHandler(enabled = tablet && ppage != null && menu == null && sheet == null) {
+        when {
+            pvm.tap.value != ZhosparTap.NONE -> pvm.setTap(ZhosparTap.NONE)
+            ppage == ZhosparPage.EDIT -> pvm.cancelEdit()
+            else -> pvm.close()
+        }
+    }
     BackHandler(enabled = tablet && zpage != null && menu == null && sheet == null) {
         if (zvm.addMode.value) zvm.setAddMode(false) else zvm.close()
     }
@@ -346,20 +379,22 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
       Row(Modifier.fillMaxSize().padding(pad)) {
         if (tablet) {
             ModuleRail(
-                active = when { zpage != null -> RailItem.ZONES; menu == MenuPage.MONUMENTS || menu == MenuPage.PLACES -> RailItem.MONUMENTS
+                active = when { ppage != null -> RailItem.PLAN; zpage != null -> RailItem.ZONES; menu == MenuPage.MONUMENTS || menu == MenuPage.PLACES -> RailItem.MONUMENTS
                     menu == MenuPage.ROUTES -> RailItem.ROUTES; menu != null -> RailItem.MENU; else -> null },
             ) { item ->
                 when (item) {
-                    RailItem.ZONES -> { vm.closeMenu(); if (zpage != null) zvm.close() else zvm.open() }
+                    RailItem.ZONES -> { vm.closeMenu(); pvm.close(); if (zpage != null) zvm.close() else zvm.open() }
+                    RailItem.PLAN -> { vm.closeMenu(); zvm.close(); if (ppage != null) pvm.close() else pvm.open() }
                     else -> {
-                        zvm.close()
+                        zvm.close(); pvm.close()
                         val page = when (item) { RailItem.MONUMENTS -> MenuPage.MONUMENTS; RailItem.ROUTES -> MenuPage.ROUTES; else -> MenuPage.ROOT }
                         if (menu == page) vm.closeMenu() else vm.openMenu(page)
                     }
                 }
             }
             // Бүйір панель: карта жанында көрініп тұрады (мәзір беттері не desktop модулі)
-            if (zpage != null) ZonesPanel(zvm, vm, controller, act, Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH))
+            if (ppage != null) ZhosparPanel(pvm, vm, controller, act, Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH))
+            else if (zpage != null) ZonesPanel(zvm, vm, controller, act, Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH))
             else if (menu != null) Box(Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH)) { MenuScreen(vm, menu!!, controller, act) }
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {

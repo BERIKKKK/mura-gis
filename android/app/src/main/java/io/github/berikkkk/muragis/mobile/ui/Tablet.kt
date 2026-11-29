@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Architecture
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Route
@@ -56,9 +57,9 @@ tailrec fun Context.mainActivity(): MainActivity? = when (this) {
     else -> null
 }
 
-enum class RailItem { MENU, MONUMENTS, ROUTES, ZONES }
+enum class RailItem { MENU, MONUMENTS, ROUTES, ZONES, PLAN }
 
-/** Модульдер жолағы (сол жақта): desktop-тағы қызметтер жолағының реті — Ескерткіштер → Маршруттар → Қорғау аймағы. */
+/** Модульдер жолағы (сол жақта): desktop-тағы қызметтер жолағының реті — Ескерткіштер → Маршруттар → Қорғау аймағы → Жоспар. */
 @Composable
 fun ModuleRail(active: RailItem?, onClick: (RailItem) -> Unit) {
     Column(
@@ -70,6 +71,7 @@ fun ModuleRail(active: RailItem?, onClick: (RailItem) -> Unit) {
         RailButton(Icons.Filled.Place, stringResource(R.string.rail_monuments), active == RailItem.MONUMENTS) { onClick(RailItem.MONUMENTS) }
         RailButton(Icons.Filled.Route, stringResource(R.string.rail_routes), active == RailItem.ROUTES) { onClick(RailItem.ROUTES) }
         RailButton(Icons.Filled.Shield, stringResource(R.string.rail_zones), active == RailItem.ZONES) { onClick(RailItem.ZONES) }
+        RailButton(Icons.Filled.Architecture, stringResource(R.string.rail_plan), active == RailItem.PLAN) { onClick(RailItem.PLAN) }
     }
 }
 

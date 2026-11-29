@@ -49,6 +49,27 @@ object PlanData {
     const val MAX_PTS = 2000
     const val MAX_MUS = 8
 
+    /* ---------- Анықтамалықтардың атаулары (src/plan/sheet.js-тегідей; кодтар — жоғарыда) ---------- */
+    data class Label(val v: String, val kk: String, val ru: String) { fun of(ru: Boolean) = if (ru) this.ru else kk }
+    val KIND_LABELS = listOf(Label("kurgan", "Қорған", "Курган"), Label("kesene", "Кесене", "Мавзолей"), Label("sagana", "Сағана там", "Саганатам"),
+        Label("korshau", "Қоршау", "Ограда"), Label("kulpytas", "Құлпытас", "Кулпытас"), Label("koitas", "Қойтас", "Койтас"), Label("sandyktas", "Сандықтас", "Сандыктас"),
+        Label("ushtas", "Үштас", "Уштас"), Label("bestas", "Бестас", "Бестас"), Label("other", "Басқа нысан", "Иной объект"))
+    val MATERIAL_LABELS = listOf(Label("", "—", "—"), Label("brick_fired", "Күйдірілген кірпіш", "Жжёный кирпич"), Label("brick_raw", "Шикі кірпіш", "Сырцовый кирпич"), Label("stone", "Табиғи тас", "Природный камень"))
+    val KTYPE_LABELS = listOf(Label("", "—", "—"), Label("earth", "Жер (топырақ) қорған", "Земляной курган"), Label("stone", "Тас қорған", "Каменный курган"),
+        Label("earth_stone", "Топырақ-тасты (аралас) қорған", "Земляно-каменный курган"), Label("krepida", "Етегі тас белдеулі қорған", "Курган с каменной обкладкой (крепидой)"),
+        Label("fenced", "Қоршаулы қорған", "Курган с оградой"), Label("ditch", "Орлы (ровикті) қорған", "Курган с ровиком"))
+    val SUBTYPE_LABELS = listOf(Label("", "—", "—"), Label("block", "аз өңделген блок", "слабообработанный блок"), Label("classic", "классикалық", "классический"),
+        Label("fert", "стелоферт", "стелоферт"), Label("anthropo", "антропоморфты", "антропоморфный"), Label("unique", "бірегей", "уникум"))
+    val STATE_LABELS = listOf(Label("", "—", "—"), Label("good", "жақсы", "хорошее"), Label("fair", "қанағаттанарлық", "удовлетворительное"),
+        Label("poor", "қанағаттанарлықсыз", "неудовлетворительное"), Label("emergency", "авариялық", "аварийное"))
+    val SURFACE_LABELS = listOf(Label("stones", "Тас үйінді", "Каменная наброска"), Label("pit", "Ойық (тонау шұңқыры)", "Западина (грабительская воронка)"))
+    val SHAPE_LABELS = listOf(Label("", "Тек нүкте", "Только точка"), Label("circle", "Шеңбер", "Круг"), Label("ellipse", "Эллипс", "Эллипс"),
+        Label("rect", "Тіктөртбұрыш", "Прямоугольник"), Label("free", "Еркін контур", "Свободный контур"))
+    fun label(list: List<Label>, v: String, ru: Boolean) = (list.firstOrNull { it.v == v } ?: list.first()).of(ru)
+
+    /** Нөмір бойынша рет (cmpNum: сандар сан ретінде). */
+    val byNum: Comparator<JsonObject> = Comparator { a, b -> io.github.berikkkk.muragis.core.model.Sorting.compareText(s(a, "num"), s(b, "num")) }
+
     /** Өріс қатесі: [field] — қате өріс, [kk] / [ru] — хабар (жұмыс үстеліндегімен бірдей). */
     class FieldError(val field: String, val kk: String, val ru: String) : IllegalArgumentException(kk)
 
