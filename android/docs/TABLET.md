@@ -31,7 +31,7 @@
 | 1 | Планшет қабығы: модульдер жолағы, бүйір панель | ✔ (құрылғыда тексерілуі керек) |
 | 2 | Қорғау аймағы: аумақ нүктелері, аймақтарды есептеу, № 86 бұйрық ережелері, заңға сәйкестік, сақтау, `.gpkg` `zones` қабаты, GeoJSON экспорт/импорт | ✔ негізі (`core/zones/`) |
 | 2а | Кіріктірілген: **НИПД GeoJSON экспорты** (`nipd-exporter` плагинінен) | ✔ |
-| 2б | Қорғау аймағының құжаттары: DOCX (сызба суретімен), PNG сызба, бірнеше ескерткіштің біріктірілген құжаты | келесі |
+| 2б | Қорғау аймағының құжаттары: DOCX (сызба суретімен), PNG сызба, бірнеше ескерткіштің біріктірілген құжаты | ✔ (`core/zones/ZoneDoc.kt`, `map/ZoneScheme.kt`) |
 | 2в | Кіріктірілген: **қаулымен атау сәйкестендіру** (`decree-matcher`): DOCX және мәтіні бар PDF, «Ресми тізімнен» ұсыныстары (ескерткіш терезесі, қорғау аймағы) | ✔ |
 | 2г | Шекара нүктелерін картада сүйреп жылжыту | ✔ |
 | 2д | Дәл өлшемді тіктөртбұрыш / шаршы | ✔ |
@@ -47,6 +47,7 @@
 | `main/store.js` → `Store.clean`, жазба `{ id, name, name_ru, district, fields, pts, custom?, mark_id?, created_*, updated_* }` | `core/zones/ZoneRecord.kt` (`ZoneRecords.clean`) | `ZonesCompatTest.desktopAcceptsAndroidZones` |
 | `main/gpkg.js` → `zones` қабаты (бағандар + `props` — толық жазба) | `core/gpkg/MuraProject.kt` → `writeZones` / `readZones` | `ZonesCompatTest` |
 | `src/qorgau/app.js` → `geojson()` (аймақтар экспорты), `parseZonesGeojson()` (импорт) | `core/zones/ZoneGeoJson.kt` | `ZonesCompatTest` |
+| `src/qorgau/app.js` → genitive, genitiveRu, locative, infoFrom, docText(Ru), sectionXml, coordTableXml, packDocx; `src/js/regions.js` → ru, ruCase | `core/zones/ZoneDoc.kt` (сызба суреті — `app/.../map/ZoneScheme.kt`, renderScheme тәсілімен) | `ZoneDocCompatTest` ↔ `desktop-compat.mjs zone-doc` (мәтін мен XML таңбасына дейін) |
 | `plugin-sdk/examples/nipd-exporter` + `config/nipd-schema.json` | `core/zones/NipdExport.kt` (схема — `app/src/main/assets/nipd/nipd-schema.json`, көшірме) | `NipdExportTest` |
 | `plugin-sdk/examples/decree-matcher` (`lib/files.js`, `decree.js`, `match.js` + `main.js`-тегі жүктеу/ұсыныс) | `app/src/main/assets/decree/` — талдағыштардың **өзгертілмеген көшірмесі** + `bridge.js`; жасырын WebView-да орындалады (`decree/DecreeEngine.kt`), сақтау — `decree/DecreeStore.kt` (плагиндегі пішім) | `DecreeCompatTest` ↔ `desktop-compat.mjs decree` (плагиннің өзімен: сақталатын жазба, ұсыныстар; DecompressionStream-сіз де) |
 
