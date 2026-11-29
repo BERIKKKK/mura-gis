@@ -1069,6 +1069,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             val z = store.importZones(MuraProject.readZones(db))
                             msg(R.string.msg_import_project, a.added, a.updated, b.added, b.updated, c.added, c.updated)
                             if (z.added + z.updated > 0) msg(R.string.msg_import_zones, z.added, z.updated)
+                            // «Жоспар» деректері (нысандар, баптаулар, жағдаят): телефонда да сақталады — жоба файлында жоғалмайды
+                            val pl = io.github.berikkkk.muragis.core.db.LocalStore.PLAN_TABLES.map { t -> store.importPlanData(t, MuraProject.readPlanLayer(db, t)) }
+                            if (pl[0].added + pl[0].updated > 0) msg(R.string.msg_import_plan, pl[0].added, pl[0].updated)
                         }
                     } finally { f.delete() }
                 }
@@ -1178,7 +1181,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         if (target == ImportTarget.PLACES) MuraProject.export(db, emptyList(), emptyList(), lang, "Mura GIS Android", plcs)
                         else MuraProject.export(db, mons, emptyList(), lang, "Mura GIS Android")
                     } else MuraProject.export(db, if (target == ImportTarget.MONUMENTS) mons else store.monuments(), rts, lang, "Mura GIS Android", store.places(),
-                        zones = if (target == ImportTarget.MONUMENTS && onlyFiltered) emptyList() else store.zones())
+                        zones = if (target == ImportTarget.MONUMENTS && onlyFiltered) emptyList() else store.zones(),
+                        plan = if (target == ImportTarget.MONUMENTS && onlyFiltered) emptyMap() else mapOf("plan_objects" to store.planObjects(), "plans" to store.plans(), "plan_features" to store.planFeatures()))
                 }
                 cr.openOutputStream(uri, "wt")?.use { o -> f.inputStream().use { it.copyTo(o) } }
                 f.delete()

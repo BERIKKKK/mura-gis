@@ -16,6 +16,7 @@ import io.github.berikkkk.muragis.core.model.Lang
 import io.github.berikkkk.muragis.core.model.Monument
 import io.github.berikkkk.muragis.core.model.Place
 import io.github.berikkkk.muragis.core.model.Route
+import io.github.berikkkk.muragis.core.plan.PlanData
 import io.github.berikkkk.muragis.core.zones.ZoneRecord
 import io.github.berikkkk.muragis.core.zones.ZoneRecords
 import kotlinx.serialization.json.JsonElement
@@ -50,6 +51,13 @@ object MuraProject {
             listOf("name", "a_name", "b_name", "vehicle", "season", "checked", "note", "created_at", "created_by", "updated_at", "updated_by")),
         "imports" to Layer("Импортталған нүктелер", "KML, KMZ, GPX файлдарынан импортталған нүктелер (Mura GIS)", "POINT",
             listOf("name", "description", "file", "folder", "imported_at")),
+        // «Жоспар» (жұмыс үстеліндегі main/gpkg.js бағандары, рет те)
+        "plan_objects" to Layer("Жоспар нысандары / Объекты плана", "Ескерткіштің құрамындағы нысандар: қорғандар т.б. / Объекты в составе памятника: курганы и др. (Mura GIS)", "GEOMETRY",
+            listOf("mark_id", "num", "kind", "shape", "name", "name_ru", "height", "diam", "ax_a", "ax_b", "ax_az", "note", "note_ru", "material", "subtype", "state", "created_at", "created_by", "updated_at", "updated_by")),
+        "plans" to Layer("Жоспарлар / Планы", "Ескерткіш жоспарларының баптаулары және елді мекенге бағыттауыш / Параметры планов памятников и указатель на населённый пункт (Mura GIS)", "LINESTRING",
+            listOf("mark_id", "lang", "scale_general", "scale_detail", "ptr_name", "ptr_name_ru", "ptr_from", "ptr_az", "ptr_dist", "ptr_az_man", "ptr_dist_man", "created_at", "created_by", "updated_at", "updated_by")),
+        "plan_features" to Layer("Жоспардың жағдаяты / Ситуация плана", "Ескерткіш жоспарындағы жол, ЭБЖ, горизонталь, ағаш, жазу т.б. / Дороги, ЛЭП, горизонтали, деревья, надписи и др. на плане памятника (Mura GIS)", "GEOMETRY",
+            listOf("mark_id", "kind", "name", "name_ru", "value", "rot", "src", "created_at", "created_by", "updated_at", "updated_by")),
         "places" to Layer("Өзге нысандар / Прочие объекты", "Елді мекен, қыстау, құдық т.б. / Населённые пункты, зимовки, колодцы и др. (Mura GIS)", "POINT",
             listOf("name", "name_ru", "kind", "created_at", "created_by", "updated_at", "updated_by")),
     )
@@ -109,7 +117,7 @@ object MuraProject {
         for ((k, v) in m) db.exec("INSERT INTO mura_project (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", listOf(k, v))
     }
 
-    private fun writeLayer(db: SqlDb, t: String, rows: List<Triple<ByteArray, String, Map<String, String>>>, props: List<String>, envPts: List<DoubleArray>) {
+    private fun writeLayer(db: SqlDb, t: String, rows: List<Triple<ByteArray?, String, Map<String, String>>>, props: List<String>, envPts: List<DoubleArray>) {
         val l = LAYERS.getValue(t)
         val cols = listOf("geom", "uid") + l.cols + listOf("props")
         val sql = "INSERT INTO ${q(t)} (" + cols.joinToString(", ") { q(it) } + ") VALUES (" + cols.joinToString(", ") { "?" } + ")"
@@ -178,12 +186,90 @@ object MuraProject {
 
     /** Толық экспорт: жаңа файлға (бос дерекқорға) жоба. */
     fun export(db: SqlDb, monuments: List<Monument>, routes: List<Route>, lang: Lang, projectName: String, places: List<Place> = emptyList(),
-               zones: List<ZoneRecord> = emptyList()) {
+               zones: List<ZoneRecord> = emptyList(), plan: Map<String, List<JsonObject>> = emptyMap()) {
         create(db, mapOf("name" to projectName, "app" to "Mura GIS Android", "data_lang" to lang.code))
         writeMarks(db, monuments, lang)
         writeRoutes(db, routes, lang)
         writePlaces(db, places)
         if (zones.isNotEmpty()) writeZones(db, zones)
+        for ((t, list) in plan) if (list.isNotEmpty()) writePlanLayer(db, t, list)
+    }
+
+    /* ---------- «Жоспар» қабаттары (props — толық жазба, бағандар — оқуға ыңғайлы көшірме) ---------- */
+    private fun planCol(o: JsonObject, c: String): String = when (val v = o[c]) {
+        null, is kotlinx.serialization.json.JsonNull -> ""
+        is JsonPrimitive -> v.content
+        else -> v.toString()
+    }
+    private fun lonLat(p: JsonElement) = (p as kotlinx.serialization.json.JsonArray).let { doubleArrayOf((it[1] as JsonPrimitive).content.toDouble(), (it[0] as JsonPrimitive).content.toDouble()) }
+
+    private fun planGeom(t: String, o: JsonObject): Geom? {
+        fun d(k: String) = (o[k] as? JsonPrimitive)?.content?.toDoubleOrNull()
+        return when (t) {
+            "plan_objects" -> PlanData.ring(o)?.let { Geom.Polygon(listOf(it)) } ?: Geom.Point(d("lon") ?: 0.0, d("lat") ?: 0.0)
+            "plans" -> {
+                val ptr = o["ptr"] as? JsonObject
+                val pl = (ptr?.get("lat") as? JsonPrimitive)?.content?.toDoubleOrNull(); val pn = (ptr?.get("lon") as? JsonPrimitive)?.content?.toDoubleOrNull()
+                val ol = d("ptr_o_lat"); val on = d("ptr_o_lon")
+                if (pl != null && pn != null && ol != null && on != null) Geom.Line(listOf(doubleArrayOf(on, ol), doubleArrayOf(pn, pl))) else null
+            }
+            else -> {
+                val pts = (o["pts"] as? kotlinx.serialization.json.JsonArray)?.map(::lonLat)
+                val kind = (o["kind"] as? JsonPrimitive)?.content
+                when {
+                    pts != null && pts.size >= 3 && PlanData.FEAT_KINDS[kind] == "area" -> Geom.Polygon(listOf(pts + listOf(pts[0])))
+                    pts != null && pts.size >= 2 -> Geom.Line(pts)
+                    d("lat") != null && d("lon") != null -> Geom.Point(d("lon")!!, d("lat")!!)
+                    else -> null
+                }
+            }
+        }
+    }
+
+    /** «Жоспар» қабаты: [t] — plan_objects, plans не plan_features; [list] — жұмыс үстеліндегі жазбалар. */
+    fun writePlanLayer(db: SqlDb, t: String, list: List<JsonObject>) {
+        val cols = LAYERS.getValue(t).cols
+        val rows = ArrayList<Triple<ByteArray?, String, Map<String, String>>>()
+        val props = ArrayList<String>()
+        val env = ArrayList<DoubleArray>()
+        for (o in list) {
+            val g = planGeom(t, o)
+            rows += Triple(g?.let { GpkgGeometry.encode(it) }, planCol(o, "id"), cols.associateWith { planCol(o, it) })
+            props += o.toString()
+            when (g) { is Geom.Point -> env += doubleArrayOf(g.x, g.y); is Geom.Line -> env += g.pts; is Geom.Polygon -> env += g.rings.flatten(); else -> {} }
+        }
+        writeLayer(db, t, rows, props, env)
+    }
+
+    /** «Жоспар» қабатын оқу (жұмыс үстеліндегі load): props + бағандар (сандық бағандар — сан не null) + геометрия. */
+    fun readPlanLayer(db: SqlDb, t: String): List<JsonObject> {
+        if (!db.tableExists(t)) return emptyList()
+        val cols = LAYERS.getValue(t).cols
+        val out = ArrayList<JsonObject>()
+        db.forEach("SELECT * FROM ${q(t)} ORDER BY fid") { row ->
+            val base = runCatching { io.github.berikkkk.muragis.core.io.JSON.parseToJsonElement(row.string("props") ?: "{}") as? JsonObject }.getOrNull()?.toMutableMap() ?: HashMap()
+            val have = row.columns.toSet()
+            for (c in cols) {
+                if (c !in have || row.isNull(c)) continue
+                val v = row.string(c) ?: continue
+                base[c] = if (c in PlanData.PLAN_NUM) v.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.let { PlanData.jnum(it) } ?: kotlinx.serialization.json.JsonNull else JsonPrimitive(v)
+            }
+            val g = runCatching { GpkgGeometry.decode(row.blob("geom")) }.getOrNull()
+            fun r8(v: Double) = Math.round(v * 1e8) / 1e8.toDouble()
+            fun ptsJson(p: List<DoubleArray>) = kotlinx.serialization.json.buildJsonArray { p.forEach { q -> add(kotlinx.serialization.json.buildJsonArray { add(PlanData.jnum(r8(q[1]))); add(PlanData.jnum(r8(q[0]))) }) } }
+            fun openRing(r: List<DoubleArray>) = r.toMutableList().also { if (it.size > 1 && it.first()[0] == it.last()[0] && it.first()[1] == it.last()[1]) it.removeAt(it.size - 1) }
+            when {
+                g is Geom.Point && t != "plans" -> { base["lon"] = PlanData.jnum(r8(g.x)); base["lat"] = PlanData.jnum(r8(g.y)) }
+                g is Geom.Polygon && t == "plan_objects" && (base["shape"] as? JsonPrimitive)?.content == "free" && g.rings.isNotEmpty() ->
+                    openRing(g.rings[0]).takeIf { it.size >= 3 }?.let { base["pts"] = ptsJson(it) }
+                g is Geom.Line && t == "plan_features" && g.pts.size >= 2 -> base["pts"] = ptsJson(g.pts)
+                g is Geom.Polygon && t == "plan_features" && g.rings.isNotEmpty() -> openRing(g.rings[0]).takeIf { it.size >= 3 }?.let { base["pts"] = ptsJson(it) }
+                else -> {}
+            }
+            base["id"] = JsonPrimitive(row.string("uid")?.ifEmpty { null } ?: (base["id"] as? JsonPrimitive)?.content ?: ("f" + row.string("fid")))
+            out += JsonObject(base)
+        }
+        return out
     }
 
     /** Жұмыс үстеліндегі zones.get(r, c): fields.* (description → desc), *_at/_by/mark_id — жазбаның өзінен. */

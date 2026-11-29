@@ -17,6 +17,7 @@ import io.github.berikkkk.muragis.core.model.Season
 import io.github.berikkkk.muragis.core.model.Status
 import io.github.berikkkk.muragis.core.model.Validation
 import io.github.berikkkk.muragis.core.model.Vehicle
+import io.github.berikkkk.muragis.core.plan.PlanData
 import io.github.berikkkk.muragis.core.zones.ZoneRecord
 import io.github.berikkkk.muragis.core.zones.ZoneRecords
 
@@ -37,8 +38,10 @@ class LocalStore(val db: SqlDb, private val user: String = "") {
     companion object {
         /** 1 — бастапқы схема; 2 — өзге нысандар (places); 3 — синхрондау: жоба байланысы (project_id) және жобалар (sync_projects);
          *  4 — өзге нысандардың жобасы (places.project_id) — жоба бойынша іріктеу үшін;
-         *  5 — қорғау аймақтары (zones; планшет режимі — android/docs/TABLET.md). */
-        const val SCHEMA_VERSION = 5
+         *  5 — қорғау аймақтары (zones; планшет режимі — android/docs/TABLET.md);
+         *  6 — «Жоспар»: нысандар, жоспар баптаулары, жағдаят белгілері (plan_objects, plans, plan_features). */
+        const val SCHEMA_VERSION = 6
+        val PLAN_TABLES = listOf("plan_objects", "plans", "plan_features")
         private val LOC = listOf("name", "period", "oblast", "district", "place", "note")
         private val ROUTE_LOC = listOf("name", "a_name", "b_name", "note")
     }
@@ -120,6 +123,14 @@ class LocalStore(val db: SqlDb, private val user: String = "") {
                     updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '',
                     project_id TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0)""")
                 db.exec("CREATE INDEX IF NOT EXISTS zones_mark ON zones(mark_id)")
+            }
+            if (v < 6) {
+                // «Жоспар»: тек жаңа кестелер; data — жұмыс үстеліндегі жазба (JSON, main/plans.js пішімі)
+                for (t in PLAN_TABLES) {
+                    db.exec("CREATE TABLE IF NOT EXISTS $t (id TEXT PRIMARY KEY NOT NULL, mark_id TEXT NOT NULL DEFAULT '', data TEXT NOT NULL, " +
+                        "updated_at TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0)")
+                    db.exec("CREATE INDEX IF NOT EXISTS ${t}_mark ON $t(mark_id)")
+                }
             }
             db.exec("PRAGMA user_version = $SCHEMA_VERSION")
         }
@@ -341,6 +352,72 @@ class LocalStore(val db: SqlDb, private val user: String = "") {
                 if (local?.first == null) { writeZone(z.copy(createdAt = z.createdAt.ifEmpty { now }, updatedAt = stamp, projectId = defaultProject)); added++; continue }
                 if (stamp <= local.first!!.updatedAt) { skipped++; continue }
                 writeZone(z.copy(updatedAt = stamp, projectId = local.first!!.projectId)); updated++
+            }
+        }
+        return ImportResult(added, updated, skipped)
+    }
+
+    /* ======================= «Жоспар» (планшет; деректері телефонда да сақталады) ======================= */
+
+    private fun planRows(table: String, markId: String?): List<kotlinx.serialization.json.JsonObject> =
+        db.query("SELECT data FROM $table WHERE deleted = 0" + if (markId != null) " AND mark_id = ?" else "", if (markId != null) listOf(markId) else emptyList()) {
+            runCatching { io.github.berikkkk.muragis.core.io.JSON.parseToJsonElement(it.string("data") ?: "{}") as? kotlinx.serialization.json.JsonObject }.getOrNull()
+        }.filterNotNull()
+
+    private fun writePlanRow(table: String, o: kotlinx.serialization.json.JsonObject) {
+        db.exec("INSERT OR REPLACE INTO $table (id, mark_id, data, updated_at, deleted) VALUES (?, ?, ?, ?, 0)",
+            listOf(PlanData.s(o, "id"), PlanData.s(o, "mark_id"), o.toString(), PlanData.s(o, "updated_at")))
+    }
+
+    fun planObjects(markId: String? = null) = planRows("plan_objects", markId)
+    fun plans(markId: String? = null) = planRows("plans", markId)
+    fun planFeatures(markId: String? = null) = planRows("plan_features", markId)
+    fun planFor(markId: String) = plans(markId).firstOrNull()
+
+    /** Нысанды сақтау (PlansStore.save): тексеріледі ([PlanData.FieldError]); нөмір ескерткіш ішінде бірегей. */
+    fun savePlanObject(raw: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonObject {
+        val f = PlanData.cleanObject(raw)
+        val id = PlanData.s(raw, "id")
+        val old = if (id.isNotEmpty()) planObjects().firstOrNull { PlanData.s(it, "id") == id } else null
+        val key = { x: String -> x.lowercase(java.util.Locale("kk")) }
+        val num = PlanData.s(f, "num"); val mark = PlanData.s(f, "mark_id")
+        if (planObjects(mark).any { PlanData.s(it, "id") != (old?.let { o -> PlanData.s(o, "id") } ?: "") && key(PlanData.s(it, "num")) == key(num) })
+            throw PlanData.FieldError("num", "№$num нысан бұл ескерткіште бар.", "Объект №$num уже есть в этом памятнике.")
+        val rec = PlanData.record(f, id, old, Ids.now(), user)
+        db.tx { writePlanRow("plan_objects", rec) }
+        return rec
+    }
+
+    /** Нысанды өшіру; бағыттауыш осы нысаннан басталса — ескерткіштің негізгі координатасына қайтады. */
+    fun deletePlanObject(id: String) = db.tx {
+        val x = planObjects().firstOrNull { PlanData.s(it, "id") == id } ?: return@tx
+        db.exec("UPDATE plan_objects SET deleted = 1, updated_at = ? WHERE id = ?", listOf(Ids.now(), id))
+        planFor(PlanData.s(x, "mark_id"))?.takeIf { PlanData.s(it, "ptr_from") == id }?.let { p ->
+            writePlanRow("plans", kotlinx.serialization.json.JsonObject(p + ("ptr_from" to kotlinx.serialization.json.JsonPrimitive(""))))
+        }
+    }
+
+    /** Жоспар баптаулары (PlansStore.savePlan): бір ескерткішке бір жазба. */
+    fun savePlan(raw: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonObject {
+        val f = PlanData.cleanPlan(raw)
+        val old = planFor(PlanData.s(f, "mark_id"))
+        val rec = PlanData.record(f, old?.let { PlanData.s(it, "id") }, old, Ids.now(), user)
+        db.tx { writePlanRow("plans", rec) }
+        return rec
+    }
+
+    /** Жоба файлынан (.gpkg): id бірдей болса — жаңасы (updated_at) қалады; жазбалар тексерілмейді (ескілері де сақталады). */
+    fun importPlanData(table: String, list: List<kotlinx.serialization.json.JsonObject>): ImportResult {
+        require(table in PLAN_TABLES)
+        var added = 0; var updated = 0; var skipped = 0
+        db.tx {
+            for (o in list) {
+                val id = PlanData.s(o, "id")
+                if (!Ids.isValid(id)) { skipped++; continue }
+                val cur = db.query("SELECT updated_at FROM $table WHERE id = ?", listOf(id)) { it.string("updated_at") ?: "" }.firstOrNull()
+                if (cur == null) { writePlanRow(table, o); added++ }
+                else if (PlanData.s(o, "updated_at") > cur) { writePlanRow(table, o); updated++ }
+                else skipped++
             }
         }
         return ImportResult(added, updated, skipped)

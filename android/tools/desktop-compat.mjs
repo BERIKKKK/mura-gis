@@ -14,6 +14,8 @@
 //                                                       (plugin-sdk/tools/run.mjs) бірдей сақтайды және ұсынады; polyfill — DecompressionStream-сіз
 //   node desktop-compat.mjs zone-doc <file.json>     — src/qorgau/app.js: infoFrom, docText (екі тіл), sectionXml, coordTableXml (DOCX мәтіні мен XML)
 //   node desktop-compat.mjs zone-sync <file.json>    — src/qorgau/app.js: syncDiff, ringCenter, normName (аймақ ↔ белгі синхрондауы)
+//   node desktop-compat.mjs plan-clean <file.json>   — main/plans.js (cleanObject, cleanPlan) және main/plan-geom.js (ellipse, rect, ring)
+//   node desktop-compat.mjs plan-gpkg <file> [write] — main/gpkg.js: plan_objects, plans, plan_features қабаттарын оқу (cleanObject тексерісімен) не жазу
 //   node desktop-compat.mjs zones-gpkg <file> [write] — main/gpkg.js + main/store.js: zones қабатын оқу (Store.clean тексерісімен) не жазу
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -280,6 +282,43 @@ if (cmd === 'read-gpkg') {
     names: inp.names.map(n => S.normName(n)),
     dists: inp.pairs.map(([a, b]) => S.distLL(a, b)),
   }));
+} else if (cmd === 'plan-clean') {
+  const fs = require('node:fs');
+  const P = require(path.join(repo, 'main', 'plans.js'));
+  const G = require(path.join(repo, 'main', 'plan-geom.js'));
+  const inp = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const run = (fn, d) => { try { return { ok: fn(d) }; } catch (e) { return { error: e.message, field: e.field || '' }; } };
+  process.stdout.write(JSON.stringify({
+    objects: inp.objects.map(d => run(P.cleanObject, d)),
+    plans: inp.plans.map(d => run(P.cleanPlan, d)),
+    rings: inp.rings.map(r => G.ring(r)),
+  }));
+} else if (cmd === 'plan-gpkg') {
+  const { Project } = require(path.join(repo, 'main', 'gpkg.js'));
+  const P = require(path.join(repo, 'main', 'plans.js'));
+  if (process.argv[4] === 'write') {
+    const p = Project.create(file, { name: 'Desktop plan' });
+    p.write('marks', MARKS);
+    const st = new P.PlansStore(p.table('plan_objects'), p.table('plans'), p.table('plan_features'));
+    const m = MARKS[0].id;
+    st.save(JSON.stringify({ mark_id: m, num: '1', kind: 'kurgan', shape: 'circle', lat: 42.6512, lon: 68.1234, diam: 18.5, height: 1.2, name: 'Үлкен қорған', ktype: 'stone', surface: ['pit'], dug: true,
+      mus: [[[42.6513, 68.1236], [42.6516, 68.1240]]], lbl: [3, -2] }));
+    st.save(JSON.stringify({ mark_id: m, num: '2', kind: 'kesene', shape: 'free', lat: 42.6510, lon: 68.1230, material: 'brick_fired', state: 'fair',
+      pts: [[42.6510, 68.1230], [42.6510, 68.1232], [42.6511, 68.1232], [42.6511, 68.1230]], dim: [0, 2] }));
+    st.save(JSON.stringify({ mark_id: m, num: '3', kind: 'kulpytas', lat: 42.6509, lon: 68.1229, subtype: 'classic', note: 'жазуы бар' }));
+    st.savePlan(JSON.stringify({ mark_id: m, lang: 'ru', scale_general: 500, paper: { size: 'A3', orient: 'landscape' }, expl: { short: true } }));
+    st.saveFeature(JSON.stringify({ mark_id: m, kind: 'road', name: 'жол', pts: [[42.650, 68.122], [42.652, 68.125]] }));
+    st.saveFeature(JSON.stringify({ mark_id: m, kind: 'height', value: 312.5, lat: 42.6505, lon: 68.1235 }));
+    p.close();
+  } else {
+    const p = Project.open(file);
+    const out = { objects: p.load('plan_objects'), plans: p.load('plans'), features: p.load('plan_features') };
+    out.valid = out.objects.map(o => { try { P.cleanObject(o); return true; } catch (e) { return e.message; } });
+    out.plansValid = out.plans.map(o => { try { P.cleanPlan(o); return true; } catch (e) { return e.message; } });
+    out.featuresValid = out.features.map(o => { try { P.cleanFeature(o); return true; } catch (e) { return e.message; } });
+    p.close();
+    process.stdout.write(JSON.stringify(out));
+  }
 } else if (cmd === 'zones-gpkg') {
   const { Project } = require(path.join(repo, 'main', 'gpkg.js'));
   const { Store } = require(path.join(repo, 'main', 'store.js'));
