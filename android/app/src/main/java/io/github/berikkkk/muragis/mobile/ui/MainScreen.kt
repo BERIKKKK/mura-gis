@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -55,6 +56,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,12 +120,18 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
     /** Картаның қазіргі бұрылу бұрышы (компас тілі осыған қарай бұрылады). */
     val bearingState = remember { mutableFloatStateOf(0f) }
     val snack = remember { SnackbarHostState() }
+    // Планшет режимі: модульдер жолағы, бүйір панель, desktop модульдері (android/docs/TABLET.md). Телефонда — бұрынғыдай.
+    val tablet = isTablet()
+    val zvm = act.zones
+    val zpage by zvm.page.collectAsState()
+    val tabletState = rememberUpdatedState(tablet)
 
     // Картаның оқиғалары → ViewModel
     val controller = remember {
         MapController(ctx, mapView, object : MapEvents {
             override fun onMapTap(lat: Double, lon: Double) {
                 when {
+                    zoneTaps() -> zvm.addPoint(lat, lon)
                     vm.edit.value != null -> vm.addPoint(lat, lon)
                     else -> { vm.select(null); vm.selectRoute(null); vm.selectPlace(null) }
                 }
@@ -144,6 +152,9 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
             override fun onUserGesture() = vm.setFollow(false)
             override fun onBearing(bearing: Double) { if (abs(bearing.toFloat() - bearingState.floatValue) > 0.5f || bearing == 0.0) bearingState.floatValue = bearing.toFloat() }
             override fun onPinTap() = vm.openSheet(Sheet.Pin)
+            override fun capturesTaps() = zoneTaps()
+            /** Қорғау аймағының нүктелерін қою режимі (планшет). */
+            private fun zoneTaps() = tabletState.value && zvm.page.value == ZonePage.EDIT && zvm.addMode.value && vm.edit.value == null && vm.pick.value == null
         })
     }
     var mapReady by remember { mutableStateOf(false) }
@@ -245,6 +256,20 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
     LaunchedEffect(Unit) {
         vm.messages.collect { m -> snack.showSnackbar(ctx.getString(m.res, *m.args.toTypedArray())) }
     }
+    LaunchedEffect(mapReady) { if (mapReady) zvm.focus.collect { controller.fit(it, 96) } }
+    LaunchedEffect(Unit) {
+        zvm.messages.collect { m -> snack.showSnackbar(ctx.getString(m.res, *m.args.toTypedArray())) }
+    }
+    // Қорғау аймағы картада: панель ашық тұрғанда — ағымдағы аймақ (шекара нүктелері және есептелген аймақтар)
+    val zdraft by zvm.draft.collectAsState()
+    val zresult by zvm.result.collectAsState()
+    LaunchedEffect(mapReady, tablet, zpage, zdraft, zresult) {
+        if (!mapReady) return@LaunchedEffect
+        if (tablet && zpage == ZonePage.EDIT) {
+            val rings = (zresult as? io.github.berikkkk.muragis.core.zones.ZoneGeometry.Outcome.Ok)?.r?.ccw ?: emptyList()
+            controller.setZones(rings, ZONE_COLORS, zdraft.pts)
+        } else controller.setZones(emptyList(), ZONE_COLORS, emptyList())
+    }
 
     // «Артқа»: мәзір беті → мәзір → парақ → таңдау режимі → таңдалған нысан
     BackHandler(enabled = menu != null || sheet != null || pick != null || selected != null || selectedRoute != null || selectedPlace != null) {
@@ -259,6 +284,10 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
             }
             else -> { vm.select(null); vm.selectRoute(null); vm.selectPlace(null) }
         }
+    }
+
+    BackHandler(enabled = tablet && zpage != null && menu == null && sheet == null) {
+        if (zvm.addMode.value) zvm.setAddMode(false) else zvm.close()
     }
 
     val locate: () -> Unit = {
@@ -291,7 +320,26 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
     LaunchedEffect(ruUi) { vm.setUiLang(ruUi) }
 
     Scaffold { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
+      Row(Modifier.fillMaxSize().padding(pad)) {
+        if (tablet) {
+            ModuleRail(
+                active = when { zpage != null -> RailItem.ZONES; menu == MenuPage.MONUMENTS || menu == MenuPage.PLACES -> RailItem.MONUMENTS
+                    menu == MenuPage.ROUTES -> RailItem.ROUTES; menu != null -> RailItem.MENU; else -> null },
+            ) { item ->
+                when (item) {
+                    RailItem.ZONES -> { vm.closeMenu(); if (zpage != null) zvm.close() else zvm.open() }
+                    else -> {
+                        zvm.close()
+                        val page = when (item) { RailItem.MONUMENTS -> MenuPage.MONUMENTS; RailItem.ROUTES -> MenuPage.ROUTES; else -> MenuPage.ROOT }
+                        if (menu == page) vm.closeMenu() else vm.openMenu(page)
+                    }
+                }
+            }
+            // Бүйір панель: карта жанында көрініп тұрады (мәзір беттері не desktop модулі)
+            if (zpage != null) ZonesPanel(zvm, vm, controller, act, Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH))
+            else if (menu != null) Box(Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH)) { MenuScreen(vm, menu!!, controller, act) }
+        }
+        Box(Modifier.weight(1f).fillMaxHeight()) {
             AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
             if (pick != null) Crosshair()
             if (busy) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
@@ -364,7 +412,8 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
             if (askBackground) ChromeTheme { BackgroundDialog(vm, act, onClose = { askBackground = false }, closeWhenGranted = true) }
 
             // Таңдалған ескерткіш / маршрут — төменгі парақ
-            if (edit == null && pick == null && sheet == null && menu == null) {
+            // Планшетте мәзір беті бүйір панельде — карточка картада көрінеді
+            if (edit == null && pick == null && sheet == null && (menu == null || tablet)) {
                 val m = vm.monument(selected)
                 val r = routes.firstOrNull { it.id == selectedRoute }
                 val pl = vm.place(selectedPlace)
@@ -382,10 +431,11 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
                 null -> {}
             }
 
-            if (menu != null) MenuScreen(vm, menu!!, controller, act)
+            if (menu != null && !tablet) MenuScreen(vm, menu!!, controller, act)
 
             SnackbarHost(snack, Modifier.align(if (prefs.barTop) Alignment.BottomCenter else Alignment.TopCenter).padding(top = 8.dp, bottom = 8.dp))
         }
+      }
     }
 
     // Терезелер (бөлімге тәуелсіз)

@@ -133,6 +133,10 @@ fun MonumentCardContent(vm: MainViewModel, m: Monument, lang: Lang, dms: Boolean
     Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = { vm.openEditor(m) }) { Icon(Icons.Filled.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.edit)) }
         TextButton(onClick = { vm.addMonumentToRoute(m.id) }) { Text(stringResource(R.string.new_route_from), maxLines = 1) }
+        // Планшет: ескерткіштің қорғау аймағы (сақталғаны бар болса — ашылады, жоқ болса — мәліметтерімен жаңа аймақ)
+        if (isTablet()) TextButton(onClick = {
+            ctx.mainActivity()?.zones?.let { z -> vm.closeMenu(); vm.select(null); z.openForMonument(m) }
+        }) { Text(stringResource(R.string.zone_for_monument), maxLines = 1) }
         Spacer(Modifier.weight(1f))
         IconButton(onClick = {
             val label = Uri.encode(m.name.display(lang))

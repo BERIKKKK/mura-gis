@@ -52,6 +52,8 @@ interface MapEvents {
     /** Картаның бұрылу бұрышы өзгерді (компас батырмасы үшін), градус. */
     fun onBearing(bearing: Double) {}
     fun onPinTap() {}
+    /** true — картаның әр басуы тікелей [onMapTap]-қа (мыс. қорғау аймағының нүктелерін қою режимі; белгілер басылмайды). */
+    fun capturesTaps(): Boolean = false
 }
 
 /**
@@ -268,6 +270,24 @@ class MapController(private val ctx: Context, val view: MapView, private val eve
         push(StyleBuilder.SRC_PLAN_PTS, fc(p))
     }
 
+    /**
+     * Қорғау аймағы: [rings] — сыртқы шекаралар (0 — ескерткіш аумағы, 1–3 — аймақтар), [colors] — әрқайсысының түсі,
+     * [vertices] — ескерткіш шекарасының нүктелері (бірінші нүкте ерекшеленеді; есептелмесе де көрінеді).
+     */
+    fun setZones(rings: List<List<LatLon>>, colors: List<String>, vertices: List<LatLon>) {
+        val f = JSONArray()
+        rings.forEachIndexed { k, r ->
+            if (r.size < 3) return@forEachIndexed
+            val c = JSONArray(r.map { JSONArray(listOf(it.lon, it.lat)) }).apply { put(JSONArray(listOf(r[0].lon, r[0].lat))) }
+            f.put(JSONObject().put("type", "Feature").put("properties", JSONObject().put("k", k).put("color", colors.getOrElse(k) { "#1f9d3a" }))
+                .put("geometry", JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(c))))
+        }
+        // Аймақ есептелмесе — енгізілген нүктелер сызықпен қосылады
+        if (rings.isEmpty() && vertices.size >= 2) f.put(line(vertices, JSONObject().put("k", 0).put("color", "#1f9d3a")))
+        push(StyleBuilder.SRC_ZONES, fc(f))
+        push(StyleBuilder.SRC_ZONE_PTS, fc(JSONArray().apply { vertices.forEachIndexed { i, p -> put(point(p.lon, p.lat, JSONObject().put("first", if (i == 0) 1 else 0))) } }))
+    }
+
     fun setTrack(pts: List<LatLon>) {
         push(StyleBuilder.SRC_TRACK, fc(JSONArray().apply { if (pts.size >= 2) put(line(pts, JSONObject())) }))
     }
@@ -281,6 +301,7 @@ class MapController(private val ctx: Context, val view: MapView, private val eve
         val m = map ?: return
         val sp = m.projection.toScreenLocation(p)
         val box = android.graphics.RectF(sp.x - 18 * density, sp.y - 30 * density, sp.x + 18 * density, sp.y + 8 * density)
+        if (events.capturesTaps()) { events.onMapTap(p.latitude, p.longitude); return }
         if (events.isEditingRoute()) {
             val v = nearestVertex(sp)
             if (v >= 0) { events.onVertexTap(v); return }

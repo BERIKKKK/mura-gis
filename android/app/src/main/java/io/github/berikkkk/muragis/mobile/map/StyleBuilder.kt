@@ -26,6 +26,9 @@ object StyleBuilder {
     const val SRC_PIN = "pin"
     const val SRC_PLACES = "places"
     const val SRC_PLACE_SEL = "place-selected"
+    /** Қорғау аймағы (тек планшет): шекаралар (`color`, `k` = 0 ескерткіш … 3 ландшафт) және ескерткіш шекарасының нүктелері. */
+    const val SRC_ZONES = "zones"
+    const val SRC_ZONE_PTS = "zone-pts"
     const val LYR_PLACES = "place-point"
     const val LYR_PIN = "pin-dot"
     const val LYR_CLUSTER = "mon-cluster"
@@ -80,7 +83,19 @@ object StyleBuilder {
 
         sources.put(SRC_ROUTES, geo()).put(SRC_EDIT, geo()).put(SRC_EDIT_PTS, geo()).put(SRC_MON, geo(cluster)).put(SRC_SEL, geo()).put(SRC_LOC, geo())
             .put(SRC_PLAN, geo()).put(SRC_PLAN_PTS, geo()).put(SRC_TRACK, geo()).put(SRC_PIN, geo())
-            .put(SRC_PLACES, geo()).put(SRC_PLACE_SEL, geo())
+            .put(SRC_PLACES, geo()).put(SRC_PLACE_SEL, geo()).put(SRC_ZONES, geo()).put(SRC_ZONE_PTS, geo())
+
+        // Қорғау аймақтары: ескерткіш аумағы — жартылай мөлдір жасыл, аймақтар — түсті шекара (desktop-тағы түстер)
+        layers.put(JSONObject().put("id", "zones-fill").put("type", "fill").put("source", SRC_ZONES).put("filter", arr("==", arr("get", "k"), 0))
+            .put("paint", JSONObject().put("fill-color", "#1f9d3a").put("fill-opacity", 0.22)))
+        layers.put(JSONObject().put("id", "zones-casing").put("type", "line").put("source", SRC_ZONES)
+            .put("paint", JSONObject().put("line-color", "#FFFFFF").put("line-width", 4.5).put("line-opacity", 0.7)))
+        layers.put(JSONObject().put("id", "zones-line").put("type", "line").put("source", SRC_ZONES)
+            .put("paint", JSONObject().put("line-color", arr("get", "color")).put("line-width", 2.5)))
+        layers.put(JSONObject().put("id", "zone-pts").put("type", "circle").put("source", SRC_ZONE_PTS)
+            .put("paint", JSONObject().put("circle-radius", arr("case", arr("==", arr("get", "first"), 1), 7, 5))
+                .put("circle-color", arr("case", arr("==", arr("get", "first"), 1), "#D9480F", "#1f9d3a"))
+                .put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2)))
 
         // Маршруттар: түсі — көлік түрі бойынша; таңдалғаны қалыңырақ
         layers.put(JSONObject().put("id", "routes-casing").put("type", "line").put("source", SRC_ROUTES)
