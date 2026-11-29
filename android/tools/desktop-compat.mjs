@@ -17,6 +17,7 @@
 //   node desktop-compat.mjs plan-clean <file.json>   — main/plans.js (cleanObject, cleanPlan) және main/plan-geom.js (ellipse, rect, ring)
 //   node desktop-compat.mjs plan-gpkg <file> [write] — main/gpkg.js: plan_objects, plans, plan_features қабаттарын оқу (cleanObject тексерісімен) не жазу
 //   node desktop-compat.mjs plan-sheet <file.json>   — «Жоспар» парағы: assets/plan/plan-bridge.js пен desktop-тағы src/plan/sheet.js бірдей бет береді
+//   node desktop-compat.mjs plan-inverse <file.json> — src/plan/geo.js: inverse (Винсенти) — [[lat1, lon1, lat2, lon2]…] → [{dist, az}…]
 //   node desktop-compat.mjs zones-gpkg <file> [write] — main/gpkg.js + main/store.js: zones қабатын оқу (Store.clean тексерісімен) не жазу
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -341,6 +342,10 @@ if (cmd === 'read-gpkg') {
     return { same: html === r.html, pages: r.pages, adjusted: r.adjusted, page: r.page, hasName: r.html.includes((ctx.names.title || [])[0] || '\u0000') };
   });
   process.stdout.write(JSON.stringify(out));
+} else if (cmd === 'plan-inverse') {
+  const fs = await import('node:fs');
+  const G = await import(pathToFileURL(path.join(repo, 'src', 'plan', 'geo.js')).href);
+  process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).map(q => G.inverse(q[0], q[1], q[2], q[3]))));
 } else if (cmd === 'zones-gpkg') {
   const { Project } = require(path.join(repo, 'main', 'gpkg.js'));
   const { Store } = require(path.join(repo, 'main', 'store.js'));

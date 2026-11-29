@@ -135,7 +135,7 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
         MapController(ctx, mapView, object : MapEvents {
             override fun onMapTap(lat: Double, lon: Double) {
                 when {
-                    planTaps() -> pvm.mapTap(LatLon(lat, lon))
+                    planTaps() || ptrPick() -> pvm.mapTap(LatLon(lat, lon))
                     zoneTaps() -> if (zvm.tool.value == ZoneTool.POINTS) zvm.addPoint(lat, lon) else zvm.measureTap(ctrlRef[0]?.snap(lat, lon, zvm.snapCandidates()) ?: LatLon(lat, lon))
                     vm.edit.value != null -> vm.addPoint(lat, lon)
                     else -> { vm.select(null); vm.selectRoute(null); vm.selectPlace(null) }
@@ -146,10 +146,11 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
                 if (vm.edit.value == null && vm.pick.value == null) vm.newMarkAt(lat, lon)
             }
             override fun onMonumentTap(id: String) {
+                if (ptrPick()) return
                 if (vm.edit.value != null) vm.addMonumentToRoute(id) else { vm.selectRoute(null); vm.select(id) }
             }
             override fun onRouteTap(id: String) { vm.select(null); vm.selectRoute(id) }
-            override fun onPlaceTap(id: String) = vm.selectPlace(id)
+            override fun onPlaceTap(id: String) = if (ptrPick()) pvm.ptrPickPlace(id) else vm.selectPlace(id)
             override fun onVertexTap(index: Int) = vm.selectVertex(index)
             override fun onVertexMoved(index: Int, lat: Double, lon: Double) = vm.moveVertex(index, lat, lon)
             override fun onCameraIdle(lat: Double, lon: Double, zoom: Double) = vm.rememberCamera(lat, lon, zoom)
@@ -158,7 +159,9 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
             override fun onBearing(bearing: Double) { if (abs(bearing.toFloat() - bearingState.floatValue) > 0.5f || bearing == 0.0) bearingState.floatValue = bearing.toFloat() }
             override fun onPinTap() = vm.openSheet(Sheet.Pin)
             override fun capturesTaps() = zoneTaps() || planTaps()
-            /** «Жоспар»: тірек нүктесін не еркін контурдың төбесін қою режимі (планшет). */
+            /** «Жоспар», бағыттауыш: елді мекенді картадан таңдау — өзге нысанды басса, сол алынады (сондықтан басу ұсталмайды). */
+            private fun ptrPick() = tabletState.value && pvm.page.value == ZhosparPage.PTR && pvm.tap.value == ZhosparTap.PTR && vm.edit.value == null && vm.pick.value == null
+            /** «Жоспар»: тірек нүктесін, еркін контурдың, жағдаят белгісінің не мұрттың төбесін қою режимі (планшет). */
             private fun planTaps() = tabletState.value && (pvm.page.value == ZhosparPage.EDIT || pvm.page.value == ZhosparPage.FEAT) && pvm.tap.value != ZhosparTap.NONE && vm.edit.value == null && vm.pick.value == null
             // Өлшеу кезінде нүктелер сүйретілмейді — басу оларға магниттеледі
             override fun canDragZoneVertices() = tabletState.value && zvm.page.value == ZonePage.EDIT && zvm.tool.value == ZoneTool.POINTS &&
@@ -276,20 +279,33 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
     LaunchedEffect(Unit) { pvm.messages.collect { m -> snack.showSnackbar(ctx.getString(m.res, *m.args.toTypedArray())) } }
     val pobjects by pvm.objects.collectAsState()
     val pdraft by pvm.draft.collectAsState()
-    LaunchedEffect(mapReady, tablet, ppage, pobjects, pdraft) {
+    val pmus by pvm.mus.collectAsState()
+    val pptr by pvm.ptr.collectAsState()
+    val pplan by pvm.plan.collectAsState()
+    val pmark by pvm.mark.collectAsState()
+    LaunchedEffect(mapReady, tablet, ppage, pobjects, pdraft, pmus, pptr, pplan, pmark) {
         if (!mapReady) return@LaunchedEffect
         if (tablet && ppage != null && ppage != ZhosparPage.PICK) {
             val selId = pdraft?.let { io.github.berikkkk.muragis.core.plan.PlanData.s(it, "id") }
             val shown = pobjects.filter { io.github.berikkkk.muragis.core.plan.PlanData.s(it, "id") != selId } + listOfNotNull(pdraft)
-            val rings = ArrayList<Pair<List<LatLon>, Boolean>>(); val pts = ArrayList<Pair<LatLon, Boolean>>()
+            val rings = ArrayList<Pair<List<LatLon>, Boolean>>(); val pts = ArrayList<Pair<LatLon, Boolean>>(); val mus = ArrayList<Pair<List<LatLon>, Boolean>>()
             for (o in shown) {
                 val sel = o === pdraft
                 val c = runCatching { io.github.berikkkk.muragis.core.plan.PlanData.contour(o) }.getOrNull()
                 if (c != null && c.size >= 3) rings += c.map { LatLon(it[0], it[1]) } to sel
                 pvm.point(o)?.let { pts += it to sel }
+                pvm.musLines(o).forEach { mus += it to sel }
             }
             val draftLine = if (pdraft != null && io.github.berikkkk.muragis.core.plan.PlanData.s(pdraft!!, "shape") == "free") pvm.contourPts() else emptyList()
-            controller.setPlanObjects(rings, pts, draftLine)
+            val dashed = ArrayList<List<LatLon>>()
+            if (pmus.isNotEmpty()) { dashed += pmus; pmus.forEach { pts += it to true } }
+            // Бағыттауыш: бастапқы нүктеден елді мекенге үзік сызық (өңделіп жатса — өңделгені)
+            val pd = pptr
+            val ptrPt = if (ppage == ZhosparPage.PTR) pd?.let { d -> if (d.lat != null && d.lon != null) LatLon(d.lat, d.lon) else null }
+                else (pplan?.get("ptr") as? kotlinx.serialization.json.JsonObject)?.let { pvm.point(it) }
+            val ptrFrom = if (ppage == ZhosparPage.PTR) pd?.from.orEmpty() else pplan?.let { io.github.berikkkk.muragis.core.plan.PlanData.s(it, "ptr_from") }.orEmpty()
+            if (ptrPt != null) { pvm.ptrOrigin(ptrFrom)?.let { dashed += listOf(it, ptrPt) }; pts += ptrPt to (ppage == ZhosparPage.PTR) }
+            controller.setPlanObjects(rings, pts, draftLine, mus, dashed)
         } else controller.setPlanObjects(emptyList(), emptyList(), emptyList())
     }
     // Жағдаят белгілері (өңделіп жатқаны — көк)
@@ -364,6 +380,7 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
             pvm.tap.value != ZhosparTap.NONE -> pvm.setTap(ZhosparTap.NONE)
             ppage == ZhosparPage.EDIT -> pvm.cancelEdit()
             ppage == ZhosparPage.FEAT -> pvm.cancelFeature()
+            ppage == ZhosparPage.PTR || ppage == ZhosparPage.PLACES -> pvm.cancelPtr()
             else -> pvm.close()
         }
     }

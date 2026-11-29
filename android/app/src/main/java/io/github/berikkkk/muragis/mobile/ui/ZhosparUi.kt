@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MyLocation
@@ -90,6 +91,8 @@ fun ZhosparPanel(pvm: ZhosparViewModel, vm: MainViewModel, controller: MapContro
                 ZhosparPage.LIST -> ZhosparList(pvm, vm, act)
                 ZhosparPage.EDIT -> ZhosparEditor(pvm, vm, act)
                 ZhosparPage.FEAT -> FeatEditor(pvm, vm)
+                ZhosparPage.PTR -> PtrEditor(pvm)
+                ZhosparPage.PLACES -> PlacesPicker(pvm)
                 null -> {}
             }
         }
@@ -165,6 +168,12 @@ private fun ZhosparList(pvm: ZhosparViewModel, vm: MainViewModel, act: MainActiv
                         v?.let { fmtPlanNum(it) + " м" }, if (PlanData.s(f, "src").isNotEmpty()) stringResource(R.string.plan_feat_imported) else null).joinToString(" · "),
                     Modifier.padding(top = 6.dp)) { pvm.editFeature(f) }
             }
+            val plan by pvm.plan.collectAsState()
+            val pplaces by pvm.places.collectAsState()
+            val ptrName = plan?.let { if (ru) PlanData.s(it, "ptr_name_ru").ifBlank { PlanData.s(it, "ptr_name") } else PlanData.s(it, "ptr_name").ifBlank { PlanData.s(it, "ptr_name_ru") } }.orEmpty()
+            OptionRow(stringResource(if (plan?.get("ptr") is JsonObject) R.string.plan_ptr else R.string.plan_ptr_add), ptrName.ifBlank { null }, Modifier.padding(top = 10.dp)) { pvm.openPtr() }
+            val nPl = pvm.planPlaceIds().count { id -> pplaces.any { it.id == id } }
+            OptionRow(stringResource(R.string.plan_places), stringResource(R.string.plan_places_n, nPl), Modifier.padding(top = 6.dp)) { pvm.openPlaces() }
             ChromeLabel(stringResource(R.string.plan_sheet))
             SheetBlock(pvm, objects)
             ChromeLabel(stringResource(R.string.plan_settings))
@@ -284,7 +293,7 @@ private fun ZhosparEditor(pvm: ZhosparViewModel, vm: MainViewModel, act: MainAct
                 Check(stringResource(R.string.plan_f_dug), (d["dug"] as? JsonPrimitive)?.content == "true") { pvm.setFlag("dug", it) }
                 val sf = (d["surface"] as? JsonArray)?.map { (it as? JsonPrimitive)?.content }.orEmpty()
                 PlanData.SURFACE_LABELS.forEach { s -> Check(s.of(ru), s.v in sf) { on -> pvm.toggleSurface(s.v, on) } }
-                if (d["mus"] is JsonArray) Text(stringResource(R.string.plan_mus_kept, (d["mus"] as JsonArray).size), color = Chrome.dim, fontSize = 12.sp)
+                MusBlock(pvm, d, tap)
             }
             if (kind == "kulpytas") Dropdown(stringResource(R.string.plan_f_subtype), txt("subtype"), PlanData.SUBTYPE_LABELS.map { it.v }, { PlanData.label(PlanData.SUBTYPE_LABELS, it, ru) }, { pvm.setText("subtype", it) }, Modifier.fillMaxWidth())
             Dropdown(stringResource(R.string.plan_f_material), txt("material"), PlanData.MATERIAL_LABELS.map { it.v }, { PlanData.label(PlanData.MATERIAL_LABELS, it, ru) }, { pvm.setText("material", it) }, Modifier.fillMaxWidth())
@@ -432,3 +441,131 @@ private fun FeatEditor(pvm: ZhosparViewModel, vm: MainViewModel) {
     }
     if (askDelete) ConfirmDialog(stringResource(R.string.plan_feat_confirm_delete), stringResource(R.string.delete), onConfirm = { pvm.deleteFeature(id) }, onDismiss = { askDelete = false })
 }
+
+/** Мұртты қорғанның «мұрттары» (тас жалдар): картадан сызу, аяқтау, өшіру — нысанмен бірге сақталады. */
+@Composable
+private fun MusBlock(pvm: ZhosparViewModel, d: JsonObject, tap: ZhosparTap) {
+    val n = (d["mus"] as? JsonArray)?.size ?: 0
+    val cur by pvm.mus.collectAsState()
+    var askClear by remember { mutableStateOf(false) }
+    ChromeLabel(stringResource(R.string.plan_mus))
+    Text(if (n > 0) stringResource(R.string.plan_mus_n, n) else stringResource(R.string.plan_mus_none), fontSize = 14.sp)
+    if (tap == ZhosparTap.MUS) {
+        Text(stringResource(R.string.plan_mus_hint, cur.size), color = Chrome.accent, fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            BigButton(stringResource(R.string.plan_mus_finish), Modifier.weight(1f), primary = true, icon = { Icon(Icons.Filled.Check, null) }) { pvm.finishMus() }
+            IconButton(onClick = { pvm.undoMus() }, enabled = cur.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo)) }
+            IconButton(onClick = { pvm.setTap(ZhosparTap.NONE) }) { Icon(Icons.Filled.Close, stringResource(R.string.cancel)) }
+        }
+    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BigButton(stringResource(R.string.plan_mus_draw), Modifier.weight(1f), icon = { Icon(Icons.Filled.TouchApp, null) }) { pvm.setTap(ZhosparTap.MUS) }
+        if (n > 0) BigButton(stringResource(R.string.plan_mus_clear), Modifier.weight(1f), danger = true) { askClear = true }
+    }
+    if (askClear) ConfirmDialog(stringResource(R.string.plan_mus_confirm, n), stringResource(R.string.delete), onConfirm = { pvm.clearMus() }, onDismiss = { askClear = false })
+}
+
+/** Елді мекенге бағыттауыш: елді мекен («Өзге нысандардан» не картадан), жоспардағы жазу, бастапқы нүкте, азимут пен қашықтық. */
+@Composable
+private fun PtrEditor(pvm: ZhosparViewModel) {
+    val d0 by pvm.ptr.collectAsState()
+    val d = d0 ?: return
+    val tap by pvm.tap.collectAsState()
+    val plan by pvm.plan.collectAsState()
+    val places by pvm.places.collectAsState()
+    val objects by pvm.objects.collectAsState()
+    val mark by pvm.mark.collectAsState()
+    val ru = uiLang() == Lang.RU
+    val ui = if (ru) Lang.RU else Lang.KK
+    var askDelete by remember { mutableStateOf(false) }
+    val o0 = pvm.ptrOrigin(d.from)
+    val sorted = remember(places, o0) {
+        places.map { it to (o0?.let { o -> io.github.berikkkk.muragis.core.plan.PlanGeo.inverse(o.lat, o.lon, it.lat, it.lon).dist } ?: 0.0) }
+            .sortedWith(compareBy({ if (it.first.kind == io.github.berikkkk.muragis.core.model.PlaceKind.SETTLEMENT) 0 else 1 }, { it.second })).take(200)
+    }
+    val auto = pvm.ptrAuto(d)
+    Column(Modifier.fillMaxSize()) {
+        Header(stringResource(R.string.plan_ptr_title), mark?.name?.display(ui)?.ifBlank { null }, onBack = { pvm.cancelPtr() }) { pvm.close() }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            d.err?.let { Text(stringResource(it), color = Chrome.rec, fontSize = 14.sp) }
+            ChromeLabel(stringResource(R.string.plan_ptr_place))
+            val none = stringResource(R.string.plan_ptr_none); val mapPt = stringResource(R.string.plan_ptr_mappoint)
+            val opts = listOf("") + (if (d.lat != null && d.placeId.isEmpty()) listOf("pt") else emptyList()) + sorted.map { it.first.id }
+            Dropdown(stringResource(R.string.plan_ptr_place), if (d.lat != null && d.placeId.isEmpty()) "pt" else d.placeId, opts, { v ->
+                when (v) {
+                    "" -> none
+                    "pt" -> mapPt + " (" + "%.5f, %.5f".format(java.util.Locale.ROOT, d.lat ?: 0.0, d.lon ?: 0.0) + ")"
+                    else -> sorted.firstOrNull { it.first.id == v }?.let { (pl, dist) -> pl.name.display(ui).ifBlank { "?" } + (if (pl.kind != io.github.berikkkk.muragis.core.model.PlaceKind.SETTLEMENT) " (" + pl.kind.label(ui) + ")" else "") + " · " + fmtPtrDist(dist) } ?: v
+                }
+            }, { v ->
+                when (v) {
+                    "" -> pvm.ptrEdit { it.copy(lat = null, lon = null, placeId = "") }
+                    "pt" -> {}
+                    else -> places.firstOrNull { it.id == v }?.let { pvm.ptrSetPoint(it.lat, it.lon, it) }
+                }
+            }, Modifier.fillMaxWidth())
+            BigButton(stringResource(R.string.plan_ptr_pick_map), Modifier.fillMaxWidth(), primary = tap == ZhosparTap.PTR, icon = { Icon(Icons.Filled.TouchApp, null) }) {
+                pvm.setTap(if (tap == ZhosparTap.PTR) ZhosparTap.NONE else ZhosparTap.PTR)
+            }
+            if (tap == ZhosparTap.PTR) Text(stringResource(R.string.plan_ptr_pick_hint), color = Chrome.accent, fontSize = 13.sp)
+            if (places.isEmpty()) Text(stringResource(R.string.plan_ptr_noplaces), color = Chrome.dim, fontSize = 13.sp)
+            OutlinedTextField(d.name, { v -> pvm.ptrEdit { it.copy(name = v, nameMan = true) } }, label = { Text(stringResource(R.string.plan_ptr_name)) }, singleLine = true,
+                isError = d.errField == "name", modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus())
+            OutlinedTextField(d.nameRu, { v -> pvm.ptrEdit { it.copy(nameRu = v, nameMan = true) } }, label = { Text(stringResource(R.string.plan_ptr_name_ru)) }, singleLine = true,
+                isError = d.errField == "name", modifier = Modifier.fillMaxWidth().bringIntoViewOnFocus())
+            val mainPt = stringResource(R.string.plan_ptr_from_mark)
+            Dropdown(stringResource(R.string.plan_ptr_from), d.from, listOf("") + objects.map { PlanData.s(it, "id") }, { v ->
+                if (v.isEmpty()) mainPt else objects.firstOrNull { PlanData.s(it, "id") == v }?.let { "№" + PlanData.s(it, "num") + " · " + PlanData.label(PlanData.KIND_LABELS, PlanData.s(it, "kind"), ru) } ?: v
+            }, { v -> pvm.ptrEdit { it.copy(from = v) } }, Modifier.fillMaxWidth())
+            Text(auto?.let { stringResource(R.string.plan_ptr_auto, fmtPlanNum1(it.az), fmtPtrDist(it.dist)) } ?: stringResource(R.string.plan_ptr_err_place), fontSize = 14.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(d.az, { v -> pvm.ptrEdit { it.copy(az = v) } }, label = { Text(stringResource(R.string.plan_ptr_az)) }, singleLine = true,
+                    placeholder = { auto?.let { Text(fmtPlanNum1(it.az)) } }, isError = d.errField == "az",
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal), modifier = Modifier.weight(1f).bringIntoViewOnFocus())
+                OutlinedTextField(d.distKm, { v -> pvm.ptrEdit { it.copy(distKm = v) } }, label = { Text(stringResource(R.string.plan_ptr_dist)) }, singleLine = true,
+                    placeholder = { auto?.let { Text(fmtPlanNum1(it.dist / 1000)) } }, isError = d.errField == "dist",
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal), modifier = Modifier.weight(1f).bringIntoViewOnFocus())
+            }
+            Text(stringResource(R.string.plan_ptr_man_hint), color = Chrome.dim, fontSize = 12.sp)
+            TextButton(onClick = { pvm.ptrResetAuto() }) { Text(stringResource(R.string.plan_ptr_reset)) }
+            Spacer(Modifier.size(12.dp))
+        }
+        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigButton(stringResource(R.string.save), Modifier.weight(1f), primary = true) { pvm.savePtr() }
+            if (plan?.get("ptr") is JsonObject) BigButton(stringResource(R.string.delete), Modifier.weight(0.6f), danger = true) { askDelete = true }
+        }
+    }
+    if (askDelete) ConfirmDialog(stringResource(R.string.plan_ptr_confirm_delete), stringResource(R.string.delete), onConfirm = { pvm.deletePtr() }, onDismiss = { askDelete = false })
+}
+
+/** Жоспарға «Өзге нысандарды» қосу: көшірілмейді — тек id (атауы мен орны «Өзге нысандар» қабатынан). Жақыны — жоғарыда. */
+@Composable
+private fun PlacesPicker(pvm: ZhosparViewModel) {
+    val places by pvm.places.collectAsState()
+    val mark by pvm.mark.collectAsState()
+    val plan by pvm.plan.collectAsState()
+    val ui = if (uiLang() == Lang.RU) Lang.RU else Lang.KK
+    var sel by remember(plan) { mutableStateOf(pvm.planPlaceIds().toSet()) }
+    val rows = remember(places, mark) {
+        val m = mark
+        places.map { it to (m?.let { mm -> io.github.berikkkk.muragis.core.plan.PlanGeo.inverse(mm.lat, mm.lon, it.lat, it.lon).dist } ?: 0.0) }.sortedBy { it.second }.take(300)
+    }
+    Column(Modifier.fillMaxSize()) {
+        Header(stringResource(R.string.plan_places_title), mark?.name?.display(ui)?.ifBlank { null }, onBack = { pvm.cancelPtr() }) { pvm.close() }
+        Text(stringResource(R.string.plan_places_hint), color = Chrome.dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp))
+        if (rows.isEmpty()) Text(stringResource(R.string.plan_places_empty), fontSize = 14.sp, modifier = Modifier.padding(14.dp))
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 8.dp)) {
+            items(rows, key = { it.first.id }) { (p, dist) ->
+                Check(p.name.display(ui).ifBlank { p.kind.label(ui) } + " — " + p.kind.label(ui) + " · " + fmtPtrDist(dist), p.id in sel) { on -> sel = if (on) sel + p.id else sel - p.id }
+            }
+        }
+        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Бұрынғы реті сақталады, жаңалары — соңында
+            BigButton(stringResource(R.string.save), Modifier.weight(1f), primary = true, enabled = rows.isNotEmpty()) {
+                val old = pvm.planPlaceIds(); pvm.savePlaces(old.filter { it in sel } + sel.filter { it !in old })
+            }
+        }
+    }
+}
+
+private fun fmtPlanNum1(v: Double): String = java.math.BigDecimal(v).setScale(1, java.math.RoundingMode.HALF_UP).toPlainString()
+private fun fmtPtrDist(m: Double): String = if (m < 1000) "${kotlin.math.round(m).toInt()} м" else fmtPlanNum1(m / 1000) + " км"
