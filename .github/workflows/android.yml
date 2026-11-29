@@ -52,7 +52,11 @@ jobs:
       - name: ":core тестілері"
         run: ./gradlew --no-daemon :core:test :core:largeFileTest
 
+      # Google Play қызметтері жоқ құрылғыларда браузер арқылы кіру — жұмыс үстеліндегі «Desktop app» OAuth клиенті (docs/SYNC.md)
       - name: Debug APK
+        env:
+          MURA_GOOGLE_CLIENT_ID: ${{ secrets.MURA_GOOGLE_CLIENT_ID }}
+          MURA_GOOGLE_CLIENT_SECRET: ${{ secrets.MURA_GOOGLE_CLIENT_SECRET }}
         run: ./gradlew --no-daemon :app:assembleDebug
 
       # APK — Lint-тен бұрын жүктеледі (Lint ескертулері сынақ жинағын бөгемейді)
@@ -116,6 +120,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          MURA_GOOGLE_CLIENT_ID: ${{ secrets.MURA_GOOGLE_CLIENT_ID }}
+          MURA_GOOGLE_CLIENT_SECRET: ${{ secrets.MURA_GOOGLE_CLIENT_SECRET }}
         run: ./gradlew --no-daemon :app:assembleRelease
 
       - name: Өзгерістер тізімі (CHANGELOG.md-ден)

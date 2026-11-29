@@ -538,10 +538,7 @@
     <string name="nav_center">По центру</string>
     <string name="set_nav_pos_note">Режим навигации — по нажатию на компас карта поворачивается по направлению движения. «Внизу» — впереди видно больше дороги; «По центру» — местоположение удерживается в центре экрана.</string>
     <!-- Режим планшета -->
-    <string name="rail_monuments">Памятники</string>
-    <string name="rail_routes">Маршруты</string>
     <string name="rail_zones">Охранная зона</string>
-    <string name="rail_menu">Меню</string>
     <string name="zone_for_monument">Охранная зона</string>
 
     <string name="zones_title">Охранная зона</string>
@@ -859,4 +856,7 @@
     <string name="plan_places_hint">Объекты не копируются: название и положение берутся из «Прочих объектов». Ближайшие к памятнику — вверху; находящиеся вне чертежа на плане не видны.</string>
     <string name="plan_places_empty">В проекте нет прочих объектов. Колодцы, родники, зимовки и др. добавляются долгим нажатием на карту.</string>
     <string name="plan_places_saved">Прочих объектов на плане: %1$d</string>
+    <string name="sync_err_no_play">На этом устройстве нет сервисов Google Play, а вход через браузер в этой сборке не настроен (нет OAuth-клиента). Установите выпускную версию.</string>
+    <string name="sync_err_canceled">Вход в Google не завершён (истекло время или отменён). Попробуйте ещё раз.</string>
+    <string name="sync_err_nobrowser">Не удалось открыть браузер. Проверьте, что на устройстве установлен браузер.</string>
 </resources>

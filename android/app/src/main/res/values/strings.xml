@@ -544,10 +544,7 @@
     <string name="nav_center">Ортада</string>
     <string name="set_nav_pos_note">Навигация режимі — компасты басқанда карта жүру бағытымен бұрылады. «Төменде» — алдағы жол көбірек көрінеді; «Ортада» — орын экранның дәл ортасында ұсталады.</string>
     <!-- Планшет режимі: модульдер жолағы (android/docs/TABLET.md) -->
-    <string name="rail_monuments">Ескерткіштер</string>
-    <string name="rail_routes">Маршруттар</string>
     <string name="rail_zones">Қорғау аймағы</string>
-    <string name="rail_menu">Мәзір</string>
     <string name="zone_for_monument">Қорғау аймағы</string>
 
     <!-- Қорғау аймағы (планшет) -->
@@ -867,4 +864,7 @@
     <string name="plan_places_hint">Нысандар көшірілмейді: атауы мен орны «Өзге нысандар» деректерінен алынады. Ескерткішке жақыны жоғарыда; сызба аймағынан тыс қалғаны жоспарда көрінбейді.</string>
     <string name="plan_places_empty">Жобада өзге нысан жоқ. Құдық, бұлақ, қыстау т.б. картада ұзақ басып қосылады.</string>
     <string name="plan_places_saved">Жоспардағы өзге нысандар: %1$d</string>
+    <string name="sync_err_no_play">Бұл құрылғыда Google Play қызметтері жоқ, ал браузер арқылы кіру осы жинақта бапталмаған (OAuth клиенті жоқ). Шығарылым нұсқасын орнатыңыз.</string>
+    <string name="sync_err_canceled">Google-ға кіру аяқталмады (уақыт өтті не тоқтатылды). Қайта көріңіз.</string>
+    <string name="sync_err_nobrowser">Браузер ашылмады. Құрылғыда браузер орнатылғанын тексеріңіз.</string>
 </resources>

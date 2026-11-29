@@ -127,8 +127,20 @@ class SyncManager(private val ctx: Context, private val storeOf: () -> LocalStor
     private fun set(s: String, c: String = "", d: String = "") { state = s; code = c; detail = d; publish() }
 
     /* ---------- Қосу / ажырату ---------- */
-    /** Кіру: терезе керек болса — [GoogleAuth.Step.NeedsUser] (MainActivity оны көрсетіп, [finishConnect]-ке қайтарады). */
-    suspend fun connect(): GoogleAuth.Step = withContext(Dispatchers.IO) { auth.authorize().also { if (it is GoogleAuth.Step.Granted) completeConnect() } }
+    /**
+     * Кіру: терезе керек болса — [GoogleAuth.Step.NeedsUser] (MainActivity оны көрсетіп, [finishConnect]-ке қайтарады).
+     * Google Play қызметтері жоқ болса — браузерде ([open] сілтемені ашады), қайтару келгенше күтеді.
+     */
+    suspend fun connect(open: (String) -> Unit): GoogleAuth.Step = withContext(Dispatchers.IO) {
+        if (auth.useBrowser()) {
+            val t = auth.browser.signIn(open)
+            completeConnect()
+            return@withContext GoogleAuth.Step.Granted(t)
+        }
+        auth.authorize().also { if (it is GoogleAuth.Step.Granted) completeConnect() }
+    }
+    /** Браузерде кіруді тоқтату (пайдаланушы бас тартса). */
+    fun cancelConnect() = auth.browser.cancel()
 
     suspend fun finishConnect(data: Intent?) = withContext(Dispatchers.IO) {
         when (auth.fromIntent(data)) { is GoogleAuth.Step.Granted -> completeConnect(); is GoogleAuth.Step.NeedsUser -> throw SyncException("denied") }

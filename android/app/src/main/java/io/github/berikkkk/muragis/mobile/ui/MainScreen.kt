@@ -31,7 +31,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Architecture
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Place
@@ -420,20 +422,6 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
     Scaffold { pad ->
       Row(Modifier.fillMaxSize().padding(pad)) {
         if (tablet) {
-            ModuleRail(
-                active = when { ppage != null -> RailItem.PLAN; zpage != null -> RailItem.ZONES; menu == MenuPage.MONUMENTS || menu == MenuPage.PLACES -> RailItem.MONUMENTS
-                    menu == MenuPage.ROUTES -> RailItem.ROUTES; menu != null -> RailItem.MENU; else -> null },
-            ) { item ->
-                when (item) {
-                    RailItem.ZONES -> { vm.closeMenu(); pvm.close(); if (zpage != null) zvm.close() else zvm.open() }
-                    RailItem.PLAN -> { vm.closeMenu(); zvm.close(); if (ppage != null) pvm.close() else pvm.open() }
-                    else -> {
-                        zvm.close(); pvm.close()
-                        val page = when (item) { RailItem.MONUMENTS -> MenuPage.MONUMENTS; RailItem.ROUTES -> MenuPage.ROUTES; else -> MenuPage.ROOT }
-                        if (menu == page) vm.closeMenu() else vm.openMenu(page)
-                    }
-                }
-            }
             // Бүйір панель: карта жанында көрініп тұрады (мәзір беттері не desktop модулі)
             if (ppage != null) ZhosparPanel(pvm, vm, controller, act, Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH))
             else if (zpage != null) ZonesPanel(zvm, vm, controller, act, Modifier.fillMaxHeight().width(SIDE_PANEL_WIDTH))
@@ -473,7 +461,12 @@ fun MainScreen(vm: MainViewModel, mapView: MapView, act: MainActivity) {
                             if (placeFilter.active) add(MapFilterInfo(stringResource(R.string.map_filter_chip_places, filteredPlaces.size, places.size),
                                 { vm.openMenu(MenuPage.PLACES) }, { vm.setPlaceFilter(PlaceFilter()) }))
                         },
-                        onMenu = { vm.openMenu() },
+                        // Планшетте модульдер де осы жолақта (бөлек модульдер жолағы жоқ — функциялар қайталанбайды)
+                        modules = if (tablet) TabletModules(zonesOn = zpage != null, planOn = ppage != null,
+                            onZones = { vm.closeMenu(); pvm.close(); if (zpage != null) zvm.close() else zvm.open() },
+                            onPlan = { vm.closeMenu(); zvm.close(); if (ppage != null) pvm.close() else pvm.open() }) else null,
+                        menuOn = tablet && menu != null,
+                        onMenu = { if (tablet) { zvm.close(); pvm.close(); if (menu != null) vm.closeMenu() else vm.openMenu() } else vm.openMenu() },
                         onLocate = {
                             when {
                                 !(follow && prefs.showLocation && act.hasLocation()) -> locate()
@@ -669,7 +662,7 @@ private fun ChromeIconButton(icon: androidx.compose.ui.graphics.vector.ImageVect
 private fun BoxScope.Dock(
     top: Boolean, online: Boolean, offlineTitle: String?, attribution: String,
     loc: android.location.Location?, gpsOn: Boolean, follow: Boolean, track: TrackRec?, planActive: Boolean,
-    filters: List<MapFilterInfo>,
+    filters: List<MapFilterInfo>, modules: TabletModules?, menuOn: Boolean,
     onMenu: () -> Unit, onLocate: () -> Unit, onRec: () -> Unit, onRoute: () -> Unit, onLayers: () -> Unit, onStrip: () -> Unit,
 ) {
     val parts = buildList<@Composable () -> Unit> {
@@ -677,7 +670,7 @@ private fun BoxScope.Dock(
         filters.forEach { f -> add { FilterChipBar(f) } }
         if (track != null) add { RecRow(track, onRec) }
         add { CoordStrip(loc, gpsOn, onStrip) }
-        add { ToolBar(follow, track, planActive, onMenu, onLocate, onRec, onRoute, onLayers) }
+        add { ToolBar(follow, track, planActive, modules, menuOn, onMenu, onLocate, onRec, onRoute, onLayers) }
     }
     Column(
         Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
@@ -763,16 +756,24 @@ private fun CoordStrip(loc: android.location.Location?, gpsOn: Boolean, onClick:
 }
 
 @Composable
-private fun ToolBar(follow: Boolean, track: TrackRec?, planActive: Boolean, onMenu: () -> Unit, onLocate: () -> Unit, onRec: () -> Unit, onRoute: () -> Unit, onLayers: () -> Unit) {
+private fun ToolBar(follow: Boolean, track: TrackRec?, planActive: Boolean, modules: TabletModules?, menuOn: Boolean,
+                    onMenu: () -> Unit, onLocate: () -> Unit, onRec: () -> Unit, onRoute: () -> Unit, onLayers: () -> Unit) {
     Row(Modifier.fillMaxWidth().shadow(8.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).background(Chrome.bg).padding(6.dp)) {
-        ToolButton(Icons.Filled.Menu, stringResource(R.string.tb_menu), Chrome.fg, onMenu)
+        ToolButton(Icons.Filled.Menu, stringResource(R.string.tb_menu), if (menuOn) Chrome.accent else Chrome.fg, onMenu)
         ToolButton(if (follow) Icons.Filled.MyLocation else Icons.Outlined.LocationSearching, stringResource(R.string.tb_locate), if (follow) Chrome.accent else Chrome.fg, onLocate)
         ToolButton(Icons.Filled.FiberManualRecord, stringResource(if (track?.running == true) R.string.tb_recording else R.string.tb_record),
             if (track != null) Chrome.rec else Chrome.fg, onRec)
         ToolButton(Icons.Filled.Route, stringResource(R.string.tb_route), if (planActive) Chrome.accent else Chrome.fg, onRoute)
+        if (modules != null) {
+            ToolButton(Icons.Filled.Shield, stringResource(R.string.rail_zones), if (modules.zonesOn) Chrome.accent else Chrome.fg, modules.onZones)
+            ToolButton(Icons.Filled.Architecture, stringResource(R.string.rail_plan), if (modules.planOn) Chrome.accent else Chrome.fg, modules.onPlan)
+        }
         ToolButton(Icons.Filled.Layers, stringResource(R.string.tb_layers), Chrome.fg, onLayers)
     }
 }
+
+/** Планшеттегі desktop модульдері (астыңғы құралдар жолағында): Қорғау аймағы, Жоспар. Телефонда — жоқ. */
+private class TabletModules(val zonesOn: Boolean, val planOn: Boolean, val onZones: () -> Unit, val onPlan: () -> Unit)
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.ToolButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, onClick: () -> Unit) {

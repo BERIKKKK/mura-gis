@@ -48,6 +48,21 @@
             </intent-filter>
         </activity>
 
+        <!-- Браузерде Google-ға кіргеннен кейін қолданбаға оралу (muragis://sync; Google Play қызметтері жоқ құрылғылар) -->
+        <activity
+            android:name=".sync.SyncReturnActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="muragis" android:host="sync" />
+            </intent-filter>
+        </activity>
+
         <!-- Экспортталған файлдарды бөлісу -->
         <provider
             android:name="androidx.core.content.FileProvider"

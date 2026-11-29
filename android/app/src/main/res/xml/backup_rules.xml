@@ -6,4 +6,5 @@
     <include domain="sharedpref" path="." />
     <!-- Синхрондау баптаулары (құрылғы id-і, аккаунт) көшірілмейді: екі телефонда бір id болса, нұсқалар шатасады -->
     <exclude domain="sharedpref" path="mura_sync.xml" />
+    <exclude domain="sharedpref" path="sync_auth.xml" />
 </full-backup-content>

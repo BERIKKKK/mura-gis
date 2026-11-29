@@ -35,6 +35,11 @@ class MainActivity : AppCompatActivity() {
     private val authLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         if (r.resultCode == RESULT_OK) vm.syncAuthResult(r.data) else vm.toast(io.github.berikkkk.muragis.mobile.R.string.sync_err_denied)
     }
+    /** Google-ға браузерде кіру (Google Play қызметтері жоқ құрылғылар): сілтеме жүйелік браузерде ашылады. */
+    fun openBrowser(url: String) {
+        runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addCategory(android.content.Intent.CATEGORY_BROWSABLE)) }
+            .onFailure { vm.toast(io.github.berikkkk.muragis.mobile.R.string.sync_err_nobrowser) }
+    }
     fun launchAuth(pi: android.app.PendingIntent) {
         runCatching { authLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build()) }
     }

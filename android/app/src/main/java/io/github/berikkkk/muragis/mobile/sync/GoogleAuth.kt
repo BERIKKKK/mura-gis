@@ -21,8 +21,20 @@ import java.util.concurrent.TimeUnit
  * қорғалған қоймасында өзі сақтайды және жаңартады; қолданба кіру токенін тек жадта ұстайды. Mura GIS серверіне ештеңе жіберілмейді.
  * OAuth клиенті — Google Cloud жобасындағы «Android» түрлі клиент (пакет атауы + қолтаңба SHA-1), жұмыс үстелінің «Desktop app»
  * клиентімен БІР жобада: сонда екеуі де бір appDataFolder-ді көреді (docs/SYNC.md).
+ * Google Play қызметтері жоқ құрылғыда (мысалы, жаңа Huawei) — [BrowserAuth]: браузер арқылы, жұмыс үстеліндегідей.
+ * Бір рет браузермен кірген соң осы құрылғыда сол жол қолданылады (ажыратқанша).
  */
 class GoogleAuth(private val ctx: Context) {
+    val browser = BrowserAuth(ctx, io.github.berikkkk.muragis.mobile.BuildConfig.GOOGLE_CLIENT_ID, io.github.berikkkk.muragis.mobile.BuildConfig.GOOGLE_CLIENT_SECRET)
+
+    /** Құрылғыда Google Play қызметтері жұмыс істей ме. */
+    fun playAvailable(): Boolean = runCatching {
+        com.google.android.gms.common.GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(ctx) == com.google.android.gms.common.ConnectionResult.SUCCESS
+    }.getOrDefault(false)
+
+    /** Браузер арқылы кіру қолданыла ма: бұрын браузермен кірілген не Google Play қызметтері жоқ. */
+    fun useBrowser(): Boolean = browser.signedIn() || !playAvailable()
+
     private val client get() = Identity.getAuthorizationClient(ctx)
     private val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(SCOPE))).build()
     @Volatile private var access: String? = null
@@ -60,6 +72,7 @@ class GoogleAuth(private val ctx: Context) {
 
     /** Жарамды кіру токені: терезе керек болса — «auth» қатесі (пайдаланушы «Баптаулар → Синхрондау»-да қайта кіреді). */
     fun token(force: Boolean): String {
+        if (useBrowser()) return browser.token(force)
         val old = access
         if (!force && old != null) return old
         if (force && old != null) runCatching { GoogleAuthUtil.clearToken(ctx, old) }
@@ -72,6 +85,8 @@ class GoogleAuth(private val ctx: Context) {
 
     /** Шығу: Google-дағы рұқсатты қайтару (желі болса) және жадтағы токенді өшіру. Құрылғыдағы деректерге тимейді. */
     fun signOut() {
+        if (browser.signedIn()) { browser.signOut(); return }
+        if (!playAvailable()) return
         val t = access ?: runCatching { (authorize() as? Step.Granted)?.token }.getOrNull()
         access = null
         if (t == null) return

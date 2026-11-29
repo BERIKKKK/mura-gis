@@ -16,6 +16,17 @@ val signingProps = Properties().apply {
 }
 fun signingValue(key: String, env: String): String? = signingProps.getProperty(key) ?: System.getenv(env)
 
+// Google Play қызметтері жоқ құрылғыларда синхрондау үшін браузер арқылы кіру — жұмыс үстеліндегі «Desktop app» OAuth клиенті
+// (docs/SYNC.md). Ретімен: MURA_GOOGLE_CLIENT_ID / MURA_GOOGLE_CLIENT_SECRET (CI құпиялары), main/sync/google-oauth.local.json
+// (жергілікті, gitignore). Жоқ болса — бос: ондай құрылғыда «бапталмаған» деп хабарланады.
+fun oauthValue(key: String, env: String): String {
+    System.getenv(env)?.takeIf { it.isNotBlank() }?.let { return it }
+    val f = rootProject.file("../main/sync/google-oauth.local.json")
+    if (!f.isFile) return ""
+    return Regex("\"" + key + "\"\\s*:\\s*\"([^\"]*)\"").find(f.readText())?.groupValues?.get(1).orEmpty()
+}
+fun quoted(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 android {
     namespace = "io.github.berikkkk.muragis.mobile"
     compileSdk = 35
@@ -28,6 +39,8 @@ android {
         versionName = versionProps.getProperty("versionName")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+        buildConfigField("String", "GOOGLE_CLIENT_ID", quoted(oauthValue("clientId", "MURA_GOOGLE_CLIENT_ID")))
+        buildConfigField("String", "GOOGLE_CLIENT_SECRET", quoted(oauthValue("clientSecret", "MURA_GOOGLE_CLIENT_SECRET")))
     }
 
     signingConfigs {

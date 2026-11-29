@@ -11,7 +11,7 @@
 | Ортақ ережелер (қызметке тәуелсіз) | `main/sync/engine.js` | `core/.../core/sync/SyncEngine.kt` |
 | Жазба пішімі ↔ жергілікті дерек | `main/sync/index.js` → `gpkgLocal` (.gpkg `marks`, `routes`) | `core/.../sync/SyncRecords.kt`, `StoreSyncLocal` (`LocalStore`) |
 | Сақтау қызметі: Google Drive | `main/sync/gdrive.js` | `app/.../sync/GoogleDrive.kt` |
-| Кіру (OAuth) | `main/sync/google-auth.js` — браузер, 127.0.0.1, PKCE; жаңарту токені `safeStorage` (DPAPI) | `app/.../sync/GoogleAuth.kt` — Play Services `AuthorizationClient` |
+| Кіру (OAuth) | `main/sync/google-auth.js` — браузер, 127.0.0.1, PKCE; жаңарту токені `safeStorage` (DPAPI) | `app/.../sync/GoogleAuth.kt` — Play Services `AuthorizationClient`; Play Services жоқ болса (Huawei) — `BrowserAuth.kt`: браузер, 127.0.0.1, PKCE, «Desktop app» клиенті, жаңарту токені Android Keystore-да |
 | Кезек, кесте, күй | `main/sync/index.js` (`SyncManager`) | `app/.../sync/SyncManager.kt` |
 | Интерфейс | `src/js/sync-ui.js` — «Баптаулар → Синхрондау», күй жолағы | `ui/SyncUi.kt` — «Баптаулар → Синхрондау» |
 
@@ -66,6 +66,9 @@ Desktop белгісіз өрістерді өңдегенде енді жоға
    (`keytool -list -v -keystore %USERPROFILE%\.mura-gis-keys\mura-gis-release.jks -alias muragis`).
    Debug жинағы үшін тағы бір Android клиенті: пакет `io.github.berikkkk.muragis.mobile.debug`, SHA-1 —
    `%USERPROFILE%\.android\debug.keystore` (alias `androiddebugkey`, құпиясөз `android`). Android кодына client ID қажет емес.
+   Google Play қызметтері жоқ құрылғылар (Huawei т.б.) үшін Android жинағына да «Desktop app» клиенті кіреді: CI-да сол
+   `MURA_GOOGLE_CLIENT_ID` / `MURA_GOOGLE_CLIENT_SECRET` құпиялары (`android.yml`), жергілікті — `main/sync/google-oauth.local.json`
+   (`BuildConfig.GOOGLE_CLIENT_ID`). Бұл жол қолтаңбаға тәуелсіз — debug жинағында да жұмыс істейді.
 
 ## Қолмен тексеру (нақты аккаунтпен)
 

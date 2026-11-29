@@ -302,7 +302,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Google арқылы кіру: рұқсат терезесі керек болса — MainActivity көрсетеді, нәтижесі [syncAuthResult]-қа келеді. */
     fun syncConnect(act: MainActivity) = viewModelScope.launch {
         try {
-            when (val s = g.sync.connect()) {
+            when (val s = g.sync.connect { url -> act.runOnUiThread { act.openBrowser(url) } }) {
                 is io.github.berikkkk.muragis.mobile.sync.GoogleAuth.Step.NeedsUser -> act.launchAuth(s.intent)
                 is io.github.berikkkk.muragis.mobile.sync.GoogleAuth.Step.Granted -> msg(R.string.sync_connected)
             }
@@ -314,6 +314,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun syncError(e: Exception) {
         val c = (e as? io.github.berikkkk.muragis.core.sync.SyncException)?.code
         if (c == "denied") msg(R.string.sync_err_denied, error = true)
+        else if (c == "config") msg(R.string.sync_err_no_play, error = true)
+        else if (c == "canceled") msg(R.string.sync_err_canceled, error = true)
         else if (c == "offline") msg(R.string.sync_err_offline_short, error = true)
         else msg(R.string.sync_err_connect, e.message ?: e.javaClass.simpleName, error = true)
     }
