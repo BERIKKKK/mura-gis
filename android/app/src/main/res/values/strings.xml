@@ -757,7 +757,7 @@
     <string name="zone_measure_clear">Өлшемдерді тазалау</string>
     <string name="msg_import_plan">Жоспар нысандары: қосылды %1$d, жаңартылды %2$d</string>
     <string name="rail_plan">Жоспар</string>
-    <string name="plan_title">Жоспар</string>
+    <string name="zhospar_title">Жоспар</string>
     <string name="plan_pick">Ескерткішті таңдаңыз</string>
     <string name="plan_n_objects">нысан: %1$d</string>
     <string name="plan_new">Жаңа нысан</string>
@@ -802,4 +802,16 @@
     <string name="plan_saved">№%1$s нысан сақталды</string>
     <string name="plan_deleted">Нысан өшірілді</string>
     <string name="plan_confirm_delete">№%1$s нысан өшірілсін бе?</string>
+    <string name="plan_sheet">Парақ / PDF</string>
+    <string name="plan_sheet_general">Жалпы</string>
+    <string name="plan_sheet_detail">Жеке</string>
+    <string name="plan_sheet_combined">Біріктірілген</string>
+    <string name="plan_sheet_object">Нысан</string>
+    <string name="plan_sheet_nocontour">Жеке сызба үшін контур қажет.</string>
+    <string name="plan_sheet_make">Парақты жасау</string>
+    <string name="plan_sheet_making">Парақ жасалуда…</string>
+    <string name="plan_sheet_info">%1$d бет, %2$s</string>
+    <string name="plan_sheet_adjusted">%1$d бет сыйымды масштабпен</string>
+    <string name="plan_sheet_print">PDF / басып шығару</string>
+    <string name="plan_sheet_hint">«PDF / басып шығару» → «PDF ретінде сақтау». Басып шығарғанда «Нақты өлшем» режимін таңдаңыз (масштаб 1:1 сақталады).</string>
 </resources>

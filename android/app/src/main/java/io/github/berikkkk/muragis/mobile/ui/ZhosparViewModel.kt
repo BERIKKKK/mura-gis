@@ -24,6 +24,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 
+/** Дайын парақ: басып шығаруға арналған HTML (desktop-тағы pdfHtml), беттер саны, сыйымды масштабпен шыққан беттер, қағаз өлшемі (мм). */
+data class SheetResult(val html: String, val pages: Int, val adjusted: Int, val w: Double, val h: Double, val paper: String, val title: String)
+
 /** «Жоспар» панелінің беттері (тек планшет): ескерткіш таңдау, нысандар тізімі, нысан редакторы. */
 enum class ZhosparPage { PICK, LIST, EDIT }
 
@@ -67,6 +70,32 @@ class ZhosparViewModel(app: Application) : AndroidViewModel(app) {
         _plan.value = g.store.planFor(id)
         _features.value = g.store.planFeatures(id)
     }
+
+    /* ---------- Парақ және PDF (desktop-тағы sheet.js, WebView-да) ---------- */
+    private val sheetEngine by lazy { io.github.berikkkk.muragis.mobile.plan.SheetEngine(app) }
+    private val _sheet = MutableStateFlow<SheetResult?>(null); val sheet: StateFlow<SheetResult?> = _sheet
+    private val _sheetBusy = MutableStateFlow(false); val sheetBusy: StateFlow<Boolean> = _sheetBusy
+
+    /** Парақ жасау: [kind] — general | detail | combined; тілі — [lang]. Сыймаған бет сыйымды масштабпен шығады. */
+    fun makeSheet(kind: String, objId: String?, lang: io.github.berikkkk.muragis.core.model.Lang) = viewModelScope.launch {
+        val id = _markId.value ?: return@launch
+        _sheetBusy.value = true
+        try {
+            val ctx = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                val m = g.store.monument(id) ?: return@withContext null
+                io.github.berikkkk.muragis.core.plan.PlanSheetCtx.build(m, g.store.planObjects(id), g.store.planFeatures(id), g.store.places(), g.store.planFor(id), lang)
+            } ?: return@launch
+            val r = sheetEngine.pages(ctx.toString(), kind, objId)
+            if (r.has("error")) { msg(if (r.optString("error") == "nocontour") R.string.plan_sheet_nocontour else R.string.zone_err_generic, r.optString("error"), error = true); return@launch }
+            val pg = r.getJSONObject("page")
+            val title = (ctx["names"] as? JsonObject)?.get("title")?.let { (it as? JsonArray)?.firstOrNull() as? JsonPrimitive }?.content ?: "plan"
+            _sheet.value = SheetResult(r.getString("html"), r.optInt("pages"), r.optInt("adjusted"), pg.optDouble("w", 210.0), pg.optDouble("h", 297.0), pg.optString("name"), title)
+        } catch (e: Exception) {
+            msg(R.string.zone_err_generic, e.message ?: e.javaClass.simpleName, error = true)
+        } finally { _sheetBusy.value = false }
+    }
+    fun closeSheet() { _sheet.value = null }
+    override fun onCleared() { runCatching { sheetEngine.release() } }
 
     fun open() { _page.value = if (_markId.value != null) ZhosparPage.LIST else ZhosparPage.PICK; reload() }
     fun close() { _page.value = null; _tap.value = ZhosparTap.NONE }

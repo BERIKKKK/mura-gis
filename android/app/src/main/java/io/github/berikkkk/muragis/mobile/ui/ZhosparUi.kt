@@ -116,7 +116,7 @@ private fun ZhosparPick(pvm: ZhosparViewModel, vm: MainViewModel) {
     val list = monuments.filter { q.isBlank() || it.name.matches(q) || it.district.matches(q) }
         .sortedWith(compareByDescending<io.github.berikkkk.muragis.core.model.Monument> { counts[it.id] ?: 0 }.thenComparator { a, b -> io.github.berikkkk.muragis.core.model.Sorting.compareNames(a.name.display(prefs.dataLang), b.name.display(prefs.dataLang)) })
     Column(Modifier.fillMaxSize()) {
-        Header(stringResource(R.string.plan_title), stringResource(R.string.plan_pick), null) { pvm.close() }
+        Header(stringResource(R.string.zhospar_title), stringResource(R.string.plan_pick), null) { pvm.close() }
         ChromeSearch(q, { q = it }, stringResource(R.string.zone_search), Modifier.padding(horizontal = 14.dp))
         LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(list.take(300), key = { it.id }) { m ->
@@ -137,7 +137,7 @@ private fun ZhosparList(pvm: ZhosparViewModel, vm: MainViewModel, act: MainActiv
     val m = monuments.firstOrNull { it.id == markId }
     val ru = uiLang() == Lang.RU
     Column(Modifier.fillMaxSize()) {
-        Header(m?.name?.display(prefs.dataLang)?.ifBlank { "—" } ?: "—", stringResource(R.string.plan_title), onBack = { pvm.pickMark() }) { pvm.close() }
+        Header(m?.name?.display(prefs.dataLang)?.ifBlank { "—" } ?: "—", stringResource(R.string.zhospar_title), onBack = { pvm.pickMark() }) { pvm.close() }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
             BigButton(stringResource(R.string.plan_new), Modifier.fillMaxWidth(), primary = true, icon = { Icon(Icons.Filled.Add, null) }) {
                 pvm.newObject(m?.let { LatLon(it.lat, it.lon) } ?: LatLon(prefs.lastLat, prefs.lastLon))
@@ -150,6 +150,8 @@ private fun ZhosparList(pvm: ZhosparViewModel, vm: MainViewModel, act: MainActiv
                     zhosparSize(o).ifBlank { stringResource(R.string.plan_only_point) }, Modifier.padding(bottom = 6.dp)) { pvm.edit(o) }
             }
             if (features.isNotEmpty()) Text(stringResource(R.string.plan_features_kept, features.size), color = Chrome.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            ChromeLabel(stringResource(R.string.plan_sheet))
+            SheetBlock(pvm, objects)
             ChromeLabel(stringResource(R.string.plan_settings))
             ZhosparSettings(pvm)
             Spacer(Modifier.size(16.dp))
@@ -290,3 +292,73 @@ private fun Check(text: String, on: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
+
+/** Парақ / PDF: жалпы жоспар, нысанның жеке жоспары не біріктірілген (desktop-тағы «PDF-ке шығару»). */
+@Composable
+private fun SheetBlock(pvm: ZhosparViewModel, objects: List<JsonObject>) {
+    val plan by pvm.plan.collectAsState()
+    val busy by pvm.sheetBusy.collectAsState()
+    val ru = uiLang() == Lang.RU
+    var kind by rememberSaveable { mutableStateOf("general") }
+    val withContour = objects.filter { runCatching { PlanData.contour(it) }.getOrNull() != null }
+    var obj by rememberSaveable { mutableStateOf<String?>(null) }
+    var lang by remember(plan) { mutableStateOf(plan?.let { Lang.of(PlanData.s(it, "lang")) } ?: Lang.KK) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Segmented(listOf("general" to stringResource(R.string.plan_sheet_general), "detail" to stringResource(R.string.plan_sheet_detail), "combined" to stringResource(R.string.plan_sheet_combined)), kind) { kind = it }
+        if (kind == "detail") {
+            if (withContour.isEmpty()) Text(stringResource(R.string.plan_sheet_nocontour), color = Chrome.warn, fontSize = 13.sp)
+            else {
+                val cur = obj?.takeIf { id -> withContour.any { PlanData.s(it, "id") == id } } ?: PlanData.s(withContour[0], "id")
+                Dropdown(stringResource(R.string.plan_sheet_object), cur, withContour.map { PlanData.s(it, "id") },
+                    { id -> withContour.first { PlanData.s(it, "id") == id }.let { "№" + PlanData.s(it, "num") + " · " + PlanData.label(PlanData.KIND_LABELS, PlanData.s(it, "kind"), ru) } },
+                    { obj = it }, Modifier.fillMaxWidth())
+                obj = cur
+            }
+        }
+        Segmented(listOf(Lang.KK to langName(Lang.KK), Lang.RU to langName(Lang.RU)), lang) { lang = it }
+        BigButton(stringResource(if (busy) R.string.plan_sheet_making else R.string.plan_sheet_make), Modifier.fillMaxWidth(), enabled = !busy && objects.isNotEmpty() && (kind != "detail" || withContour.isNotEmpty())) {
+            pvm.makeSheet(kind, if (kind == "detail") obj else null, lang)
+        }
+    }
+    val sheet by pvm.sheet.collectAsState()
+    sheet?.let { SheetPreview(pvm, it) }
+}
+
+/** Алдын ала қарау (сол HTML) және PDF: Android басып шығару терезесі — «PDF ретінде сақтау», «Нақты өлшем» (100%). */
+@Composable
+private fun SheetPreview(pvm: ZhosparViewModel, s: SheetResult) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val webRef = remember { arrayOfNulls<android.webkit.WebView>(1) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = { pvm.closeSheet() }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(color = Chrome.bg, contentColor = Chrome.fg, modifier = Modifier.fillMaxSize().padding(24.dp).clip(RoundedCornerShape(16.dp))) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1)
+                        Text(stringResource(R.string.plan_sheet_info, s.pages, s.paper) + if (s.adjusted > 0) " · " + stringResource(R.string.plan_sheet_adjusted, s.adjusted) else "",
+                            color = if (s.adjusted > 0) Chrome.warn else Chrome.dim, fontSize = 13.sp)
+                    }
+                    BigButton(stringResource(R.string.plan_sheet_print)) {
+                        val w = webRef[0] ?: return@BigButton
+                        val pm = ctx.getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
+                        val media = android.print.PrintAttributes.MediaSize("mura_" + s.paper, s.paper, (s.w / 25.4 * 1000).toInt(), (s.h / 25.4 * 1000).toInt())
+                        pm.print(s.title, w.createPrintDocumentAdapter(s.title), android.print.PrintAttributes.Builder().setMediaSize(media)
+                            .setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS).build())
+                    }
+                    IconButton(onClick = { pvm.closeSheet() }) { Icon(Icons.Filled.Close, stringResource(R.string.close)) }
+                }
+                Text(stringResource(R.string.plan_sheet_hint), color = Chrome.dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                androidx.compose.ui.viewinterop.AndroidView(factory = { c ->
+                    android.webkit.WebView(c).apply {
+                        settings.javaScriptEnabled = false
+                        settings.loadWithOverviewMode = true; settings.useWideViewPort = true; settings.builtInZoomControls = true; settings.displayZoomControls = false
+                        settings.allowFileAccess = false; settings.blockNetworkLoads = true
+                        setBackgroundColor(android.graphics.Color.WHITE)
+                        loadDataWithBaseURL(null, s.html, "text/html", "utf-8", null)
+                        webRef[0] = this
+                    }
+                }, modifier = Modifier.fillMaxWidth().weight(1f).padding(12.dp))
+            }
+        }
+    }
+}

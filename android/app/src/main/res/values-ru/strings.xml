@@ -749,7 +749,7 @@
     <string name="zone_measure_clear">Очистить измерения</string>
     <string name="msg_import_plan">Объекты плана: добавлено %1$d, обновлено %2$d</string>
     <string name="rail_plan">План</string>
-    <string name="plan_title">План</string>
+    <string name="zhospar_title">План</string>
     <string name="plan_pick">Выберите памятник</string>
     <string name="plan_n_objects">объектов: %1$d</string>
     <string name="plan_new">Новый объект</string>
@@ -794,4 +794,16 @@
     <string name="plan_saved">Объект №%1$s сохранён</string>
     <string name="plan_deleted">Объект удалён</string>
     <string name="plan_confirm_delete">Удалить объект №%1$s?</string>
+    <string name="plan_sheet">Лист / PDF</string>
+    <string name="plan_sheet_general">Общий</string>
+    <string name="plan_sheet_detail">Индивидуальный</string>
+    <string name="plan_sheet_combined">Объединённый</string>
+    <string name="plan_sheet_object">Объект</string>
+    <string name="plan_sheet_nocontour">Для индивидуального чертежа нужен контур.</string>
+    <string name="plan_sheet_make">Создать лист</string>
+    <string name="plan_sheet_making">Создаётся лист…</string>
+    <string name="plan_sheet_info">%1$d стр., %2$s</string>
+    <string name="plan_sheet_adjusted">листов в подходящем масштабе: %1$d</string>
+    <string name="plan_sheet_print">PDF / печать</string>
+    <string name="plan_sheet_hint">«PDF / печать» → «Сохранить как PDF». При печати выберите «Фактический размер» (масштаб 1:1 сохранится).</string>
 </resources>
