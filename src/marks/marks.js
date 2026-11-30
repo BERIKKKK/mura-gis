@@ -6,7 +6,7 @@
      • белгілер панелі мен «Мәліметтер» / «Сақталған аймақтар» / «Нүктелер» панельдері бірін-бірі жабады.
    Интерфейс бөліктері — marks/marks-dom.js, экспорт — marks/export.js, сұрыптау — marks/sort.js. */
 import { parseOne, genitive } from '../qorgau/app.js';
-import { sortMarks, arabizeRoman, compareText, compareNames, matchesText, compareDistricts, typeGroup } from './sort.js';
+import { sortMarks, arabizeRoman, compareText, compareNames, matchesText, compareDistricts, typeGroup, cityOf, districtOf, districtLabels } from './sort.js';
 import { createGrid } from '../js/grid.js';
 import { parseGeoFile, parseGeojsonPoints, isMuraMarks } from './geofiles.js';
 import { culledLayer, progressiveList } from './culled.js';
@@ -574,6 +574,10 @@ $('mkLabels').checked = store.get('mk-labels') === '1';
 /* ======================= Ескерткіштер тізімі — ортақ кесте (js/grid.js) ======================= */
 const sh = (n, r) => (REG && n ? REG.show(n, r) : n || '');
 const fmtDate = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString(tx('kk-KZ', 'ru-RU'), { day: '2-digit', month: '2-digit', year: 'numeric' }); };
+/** Бөлімнің атауы: аудан; қала аудандары біріктірілсе — қала, бөлек болса — «Қала · аудан». */
+const districtGroup = (oblast, district) => districtLabels(oblast, district, grid.merged, sh).group || tx('Ауданы көрсетілмеген', 'Район не указан');
+/** «Аудан / қала» бағаны: біріктірілсе — «Қала · аудан» (нақты ауданы да көрінеді), әйтпесе — аудан. */
+const districtText = (oblast, district) => districtLabels(oblast, district, grid.merged, sh).text;
 let rankOf = new Map();                       // id → мемлекеттік тізім ретіндегі № (жобадағы)
 let multiOb = false, multiC = false;
 grid = createGrid({
@@ -590,9 +594,13 @@ grid = createGrid({
   selection: selected,
   onSelect: () => paintSel(),
   rowClass: m => (m.status === 'excluded' ? 'is-excl' : ''),
-  // Мемлекеттік тізімдегідей бөлімдер: (санат ·) (облыс ·) аудан
-  group: m => [multiC ? categoryOf(m.category).label : '', multiOb ? sh(m.oblast) || tx('облысы көрсетілмеген', 'область не указана') : '',
-    m.district ? sh(m.district, m.oblast) : tx('Ауданы көрсетілмеген', 'Район не указан')].filter(Boolean).join(' · '),
+  // Мемлекеттік тізімдегідей бөлімдер: (санат ·) (облыс ·) аудан не қала (қала аудандары біріктірілсе — қаланың өзі)
+  group: m => {
+    const d = districtGroup(m.oblast, m.district), ob = multiOb ? sh(m.oblast) || tx('облысы көрсетілмеген', 'область не указана') : '';
+    return [multiC ? categoryOf(m.category).label : '', ob !== d ? ob : '', d].filter(Boolean).join(' · ');
+  },
+  // Қала аудандарын біріктіру / бөлек көрсету (ауыстырғыш — кестенің жолағында, тек қала аудандары болса)
+  merge: { has: m => !!cityOf(m.oblast, m.district), onChange: () => { setGridRows(); onFilter(); } },
   columns: [
     { key: 'no', label: '№', title: tx('Мемлекеттік тізім ретіндегі нөмірі (жобадағы)', 'Номер по порядку Государственного списка (в проекте)'), width: 54, min: 40, align: 'right',
       text: m => String(rankOf.get(m.id) || ''), sort: m => rankOf.get(m.id) || 0 },
@@ -611,10 +619,10 @@ grid = createGrid({
       flabel: v => statusOf(v).short, fcmp: (a, b) => STATUSES.findIndex(s => s.v === a) - STATUSES.findIndex(s => s.v === b),
       html: m => '<span class="mk-st mk-st--' + esc(m.status) + '">' + esc(statusOf(m.status).short) + '</span>' },
     { key: 'oblast', label: tx('Облыс', 'Область'), width: 150, filter: 'select', text: m => sh(m.oblast), fval: m => m.oblast || '', flabel: v => sh(v), fcmp: compareText, cmp: compareText },
-    { key: 'district', label: tx('Аудан / қала', 'Район / город'), width: 160, filter: 'select', text: m => sh(m.district, m.oblast), fval: m => m.district || '',
-      flabel: v => sh(v), fcmp: (a, b) => compareDistricts(items.find(m => m.district === a)?.oblast, a, b),
+    { key: 'district', label: tx('Аудан / қала', 'Район / город'), width: 160, filter: 'select', text: m => districtText(m.oblast, m.district), fval: m => districtOf(m.oblast, m.district, grid.merged),
+      flabel: v => sh(v), fcmp: (a, b) => { const ob = v => items.find(m => districtOf(m.oblast, m.district, grid.merged) === v)?.oblast || ''; const oa = ob(a), oc = ob(b); return compareText(oa, oc) || compareDistricts(oa, a, b); },
       // аудандар — мемлекеттік тізімдегі ретпен (облыс бойынша топталып)
-      sort: m => m.oblast + '\u0001' + m.district, cmp: (a, b) => { const [oa, da] = a.split('\u0001'), [ob, db] = b.split('\u0001'); return compareText(oa, ob) || compareDistricts(oa, da, db); } },
+      sort: m => m.oblast + '\u0001' + districtOf(m.oblast, m.district, grid.merged), cmp: (a, b) => { const [oa, da] = a.split('\u0001'), [ob, db] = b.split('\u0001'); return compareText(oa, ob) || compareDistricts(oa, da, db); } },
     { key: 'place', label: tx('Орналасқан жері', 'Местонахождение'), width: 260, filter: 'text', text: m => m.place || '', cmp: compareText },
     { key: 'coords', label: tx('Координаттары', 'Координаты'), width: 210, cls: 'is-mono', text: m => coordLines(m).join(', '), sort: m => -m.lat },
     { key: 'updated', label: tx('Өзгертілді', 'Изменено'), width: 100, text: m => fmtDate(m.updated_at), sort: m => String(m.updated_at || '') },
@@ -658,7 +666,7 @@ function onFilter() { keepShown.clear(); drawMarkers(); paintExport(); }
 
 /** Кестенің жолдары: items құжат ретімен (мемлекеттік тізім реті, marks/sort.js). */
 function setGridRows() {
-  sorted = sortMarks(items.map(view));
+  sorted = sortMarks(items.map(view), { mergeCities: grid.merged });
   rankOf = new Map(sorted.map((m, i) => [m.id, i + 1]));
   multiOb = new Set(sorted.map(m => m.oblast || '')).size > 1;
   multiC = new Set(sorted.map(m => categoryOf(m.category).v)).size > 1;

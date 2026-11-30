@@ -144,15 +144,43 @@ export function compareDistricts(oblast, a, b) {
   a = String(a || '').trim(); b = String(b || '').trim();
   return blankLast(a, b) || (a && b ? unitRank(String(oblast || '').trim() + '\u0001' + a) - unitRank(String(oblast || '').trim() + '\u0001' + b) || compareText(a, b) : 0);
 }
+/* Қала аудандары. Мемлекеттік тізімде қала — бір бөлім (мыс. «Ақтөбе қаласы» — оның «Алматы ауданы» мен «Астана ауданы»
+   бөлек бөлім емес). Аудан қай қалаға жататыны js/regions.js-тен алынады: облыстың ішіндегі қала ауданы (note: «Ақтөбе қ.»,
+   «Қарағанды қ.») не республикалық маңызы бар қаланың (Астана, Алматы, Шымкент) кез келген ауданы.
+   Деректер өзгермейді: біріктіру — тек көрсету мен сұрыптау тәсілі. */
+const cityKey = memo(k => {
+  const [oblast, district] = k.split('\u0001');
+  const R = globalThis.MuraRegions && globalThis.MuraRegions.find ? globalThis.MuraRegions.find(oblast) : null;
+  if (!R) return '';
+  if (R.city) return R.name;                                   // республикалық маңызы бар қала: аудандары — сол қала
+  const u = district ? R.units.find(x => x.v === district) : null;
+  return u && u.note && / қ\.$/.test(u.note) ? u.note.replace(/ қ\.$/, ' қаласы') : '';
+});
+/** Аудан қаланың ауданы болса — сол қала («Алматы ауданы», Ақтөбе облысы → «Ақтөбе қаласы»), әйтпесе ''. */
+export const cityOf = (oblast, district) => cityKey(String(oblast || '').trim() + '\u0001' + String(district || '').trim());
+/** Көрсетілетін аудан: merge — қала аудандары қаланың өзіне біріктіріледі. */
+export const districtOf = (oblast, district, merge) => (merge && cityOf(oblast, district)) || String(district || '').trim();
+/** Кестедегі атаулар (show — атауды интерфейс тілінде көрсету, REG.show):
+    group — бөлім: аудан; біріктірілсе — қала; бөлек болса — «Қала · аудан» (облыс ішіндегі қаланың аудандары);
+    text — «Аудан / қала» бағаны: біріктірілсе — «Қала · аудан» (нақты ауданы да көрінеді), әйтпесе — аудан. */
+export function districtLabels(oblast, district, merge, show = (n) => n) {
+  const ob = String(oblast || '').trim(), d = String(district || '').trim();
+  const eff = districtOf(ob, d, merge), city = cityOf(ob, d);
+  const group = !eff ? '' : (!merge && city && city !== ob && city !== eff ? show(city) + ' · ' : '') + show(eff, ob);
+  const text = eff && eff !== d ? show(eff) + (d ? ' · ' + show(d, ob) : '') : (d ? show(d, ob) : '');
+  return { group, text };
+}
+
 /** Мемлекеттік тізімдегі рет: санат, облыс, аудан, топ (археология соңында), атауы (рим цифрлары ескеріледі), мерзімі.
-    Жазба: { category, oblast, district, type, name, period }. */
-export function compareMarks(a, b) {
+    Жазба: { category, oblast, district, type, name, period }. opt.mergeCities — қала аудандары қаламен бір бөлім. */
+export function compareMarks(a, b, opt) {
   const oa = String(a.oblast || '').trim(), ob = String(b.oblast || '').trim();
+  const m = !!(opt && opt.mergeCities);
   return catRank(a.category) - catRank(b.category) || blankLast(oa, ob) || compareText(oa, ob) ||
-    compareDistricts(oa, a.district, b.district) || typeGroup(a.type) - typeGroup(b.type) ||
+    compareDistricts(oa, districtOf(oa, a.district, m), districtOf(ob, b.district, m)) || typeGroup(a.type) - typeGroup(b.type) ||
     compareNames(a.name, b.name) || compareText(a.period, b.period);
 }
 /** Құжаттағы (мемлекеттік тізімдегі) рет — compareMarks. */
-export function sortMarks(list) {
-  return list.slice().sort(compareMarks);
+export function sortMarks(list, opt) {
+  return list.slice().sort((a, b) => compareMarks(a, b, opt));
 }

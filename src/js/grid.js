@@ -42,6 +42,8 @@ export function createGrid(o) {
   const cols = o.columns.map(c => ({ min: 48, width: 140, ...c }));
   const widths = Object.assign({}, saved.widths || {});
   let sort = saved.sort && cols.some(c => c.key === saved.sort.key) ? saved.sort : null;   // { key, dir: 1 | -1 }
+  // Қала аудандары: біріктіріп (қала — бір бөлім, мемлекеттік тізімдегідей; әдепкі) не бөлек көрсету (o.merge)
+  let merged = saved.merged !== false;
   const filters = new Map();                                // key → мән ('' — барлығы)
   let q = '';
   let rows = [];                                            // әдепкі ретпен (модуль берген)
@@ -66,6 +68,7 @@ export function createGrid(o) {
       '<span class="mg-info" role="status"></span>' +
       '<button type="button" class="lnk mg-reset" hidden>' + tx('Сүзгіні тазарту', 'Сбросить фильтр') + '</button>' +
       '<button type="button" class="lnk mg-unsort" hidden title="' + esc(tx('Әдепкі рет: ', 'Порядок по умолчанию: ') + (o.defaultLabel || '')) + '">' + esc(o.defaultLabel || tx('Әдепкі рет', 'Порядок по умолчанию')) + '</button>' +
+      (o.merge ? '<label class="qa-check mg-merge" hidden title="' + esc(tx('Қала аудандарын (мыс. Ақтөбе қаласының Алматы және Астана аудандары) қаламен бір бөлім ретінде көрсету — мемлекеттік тізімдегідей. Белгіні алсаңыз — әр аудан бөлек.', 'Показывать районы города (напр. районы Алматы и Астана города Актобе) одним разделом с городом — как в Государственном списке. Если снять — каждый район отдельно.')) + '"><input type="checkbox" class="mg-merge-c"> ' + tx('Қала аудандарын біріктіру', 'Объединять районы города') + '</label>' : '') +
       '<span class="mg-tools"></span>' +
       '<button type="button" class="btn btn--sm btn--steppe mg-close" title="' + esc(tx('Картаға оралу (Esc). Тізімнің күйі сақталады.', 'Вернуться к карте (Esc). Состояние списка сохраняется.')) + '">' + svg(IC.map) + '<span>' + tx('Карта', 'Карта') + '</span></button>' +
     '</header>' +
@@ -193,6 +196,7 @@ export function createGrid(o) {
     $('.mg-info').textContent = (list.length === rows.length ? rows.length : list.length + ' / ' + rows.length) + (o.unit ? ' ' + o.unit : '');
     $('.mg-reset').hidden = !active_();
     $('.mg-unsort').hidden = !sort;
+    if (o.merge) paintMerge();
     paintAll();
     drawWindow(true);
   }
@@ -331,7 +335,14 @@ export function createGrid(o) {
   // Басқа қызметке ауысса (Маршруттар, Жоспар…) — кесте жабылады (күйі сақталады)
   document.getElementById('qaApp')?.addEventListener('mura:service', e => { if (o.service && e.detail && e.detail.id !== o.service) close(); });
 
-  function persist() { store.set(KEY, { widths, sort }); }
+  function persist() { store.set(KEY, { widths, sort, merged }); }
+  if (o.merge) {
+    const mc = $('.mg-merge-c');
+    mc.checked = merged;
+    mc.addEventListener('change', () => { merged = mc.checked; persist(); o.merge.onChange && o.merge.onChange(merged); });
+  }
+  /** Қала аудандары бар ма — ауыстырғыш тек сонда көрінеді. */
+  function paintMerge() { const l = $('.mg-merge'); if (l) l.hidden = !(o.merge.has ? rows.some(o.merge.has) : true); }
 
   /* ---------- Ашу / жабу ---------- */
   function open() {
@@ -383,5 +394,7 @@ export function createGrid(o) {
     refresh() { paintAll(); drawWindow(true); },
     /** Сүзгі тізімдері мен санды жаңарту (жолдардың мәндері өзгерсе — setRows). */
     get rows() { return rows; },
+    /** Қала аудандары біріктірілген бе (o.merge). */
+    get merged() { return merged; },
   };
 }

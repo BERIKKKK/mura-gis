@@ -11,7 +11,7 @@
    Координаттар — WGS 84 географиялық (° ' "). Экспорт: GeoJSON, PNG сызба, DOCX.
    Өлшеу құралдары: азимут көрсеткіші, қабырғаны дәл бұрышқа (45°, 90° т.б.) туралау, сызықтарға
    магниттелетін перпендикуляр сызғыш, циркуль. Бәрі браузерде жүреді. */
-import { compareNames, compareText, compareDistricts, compareMarks, matchesText } from '../marks/sort.js';
+import { compareNames, compareText, compareDistricts, compareMarks, matchesText, cityOf, districtOf, districtLabels } from '../marks/sort.js';
 import { createGrid } from '../js/grid.js';
 import { bindPeriodSync } from '../marks/periods.js';
 
@@ -1643,10 +1643,10 @@ function recordZones(rec) {
 }
 /** Құжаттағы рет — мемлекеттік тізімнің реті (marks/sort.js → compareMarks): облыс, аудан (облыс орталығы — бірінші,
     ауданы жоқтар соңында), аудан ішінде археология — соңында, содан кейін атау (l тілінде). Аудандардың реті — қазақша атауы бойынша. */
-function sortRecords(list, l = UI) {
+function sortRecords(list, l = UI, opt) {
   const nm = r => (I18N.field ? I18N.field(r.fields || r, 'name', l) : r.name) || r.name || '';
   const key = r => { const f = r.fields || {}; return { oblast: f.oblast || '', district: r.district || '', type: f.type, name: nm(r), period: f.period || '' }; };
-  return list.map(r => [r, key(r)]).sort((a, b) => compareMarks(a[1], b[1])).map(x => x[0]);
+  return list.map(r => [r, key(r)]).sort((a, b) => compareMarks(a[1], b[1], opt)).map(x => x[0]);
 }
 
 /**
@@ -2287,7 +2287,13 @@ const zonesGrid = createGrid({
   selection: selected,
   onSelect: () => renderSaved(),
   rowClass: r => (r.id === state.loadedId ? 'is-current' : '') + (r.id === previewId ? ' is-active' : ''),
-  group: r => [zMultiOb ? shR((r.fields || {}).oblast) || tx('облысы көрсетілмеген', 'область не указана') : '', r.district ? shR(r.district, (r.fields || {}).oblast) : tx('Ауданы көрсетілмеген', 'Район не указан')].filter(Boolean).join(' · '),
+  group: r => {
+    const o = (r.fields || {}).oblast, d = districtLabels(o, r.district, zonesGrid.merged, shR).group || tx('Ауданы көрсетілмеген', 'Район не указан');
+    const ob = zMultiOb ? shR(o) || tx('облысы көрсетілмеген', 'область не указана') : '';
+    return [ob !== d ? ob : '', d].filter(Boolean).join(' · ');
+  },
+  // Қала аудандарын біріктіру / бөлек көрсету — «Ескерткіштер» кестесіндегідей
+  merge: { has: r => !!cityOf((r.fields || {}).oblast, r.district), onChange: () => renderSaved() },
   columns: [
     { key: 'no', label: '№', title: tx('Мемлекеттік тізім ретіндегі нөмірі (жобадағы)', 'Номер по порядку Государственного списка (в проекте)'), width: 54, min: 40, align: 'right',
       text: r => String(zRank.get(r.id) || ''), sort: r => zRank.get(r.id) || 0 },
@@ -2297,9 +2303,9 @@ const zonesGrid = createGrid({
     { key: 'type', label: tx('Түрі', 'Вид'), width: 170, filter: 'select', text: r => TYPE_SHORT[(r.fields || {}).type] || '', fval: r => (r.fields || {}).type || '',
       flabel: v => TYPE_SHORT[v] || v, fcmp: (a, b) => TYPE_ORDER.indexOf(a) - TYPE_ORDER.indexOf(b), sort: r => TYPE_ORDER.indexOf((r.fields || {}).type), cmp: (a, b) => a - b },
     { key: 'oblast', label: tx('Облыс', 'Область'), width: 150, filter: 'select', text: r => shR((r.fields || {}).oblast), fval: r => (r.fields || {}).oblast || '', flabel: v => shR(v), fcmp: compareText, cmp: compareText },
-    { key: 'district', label: tx('Аудан / қала', 'Район / город'), width: 160, filter: 'select', text: r => shR(r.district, (r.fields || {}).oblast), fval: r => r.district || '',
-      flabel: v => shR(v), fcmp: (a, b) => compareDistricts((saved.find(r => r.district === a)?.fields || {}).oblast, a, b),
-      sort: r => ((r.fields || {}).oblast || '') + '\u0001' + (r.district || ''), cmp: (a, b) => { const [oa, da] = a.split('\u0001'), [ob, db] = b.split('\u0001'); return compareText(oa, ob) || compareDistricts(oa, da, db); } },
+    { key: 'district', label: tx('Аудан / қала', 'Район / город'), width: 160, filter: 'select', text: r => districtLabels((r.fields || {}).oblast, r.district, zonesGrid.merged, shR).text, fval: r => districtOf((r.fields || {}).oblast, r.district, zonesGrid.merged),
+      flabel: v => shR(v), fcmp: (a, b) => { const ob = v => (saved.find(r => districtOf((r.fields || {}).oblast, r.district, zonesGrid.merged) === v)?.fields || {}).oblast || ''; const oa = ob(a), oc = ob(b); return compareText(oa, oc) || compareDistricts(oa, a, b); },
+      sort: r => ((r.fields || {}).oblast || '') + '\u0001' + districtOf((r.fields || {}).oblast, r.district, zonesGrid.merged), cmp: (a, b) => { const [oa, da] = a.split('\u0001'), [ob, db] = b.split('\u0001'); return compareText(oa, ob) || compareDistricts(oa, da, db); } },
     { key: 'place', label: tx('Орналасқан жері', 'Местонахождение'), width: 240, filter: 'text', text: r => fieldOf(r, 'place') || fieldOf(r, 'desc'), cmp: compareText },
     { key: 'zones', label: tx('Аймақтар, м', 'Зоны, м'), title: tx('Қорғау аймағы / құрылыс реттелетін аймақ / ландшафт аймағы, метр', 'Охранная зона / зона регулирования застройки / ландшафтная зона, м'), width: 120,
       text: r => ['d1', 'd2', 'd3'].map(x => comma(String((r.fields || {})[x] ?? '—'))).join(' / '), sort: r => +((r.fields || {}).d1) || 0, cmp: (a, b) => a - b },
@@ -2342,7 +2348,7 @@ function renderSaved() {
     const start = combStart();
     const order = sortRecords(saved.filter(r => selected.has(r.id))).map(r => r.id);
     zAp = new Map(order.map((id, k) => [id, start > 0 ? tx((start + 2 * k) + '–' + (start + 2 * k + 1) + '-қосымша', 'прил. ' + (start + 2 * k) + '–' + (start + 2 * k + 1)) : '']));
-    const rows = savedLoaded ? sortRecords(saved) : [];
+    const rows = savedLoaded ? sortRecords(saved, UI, { mergeCities: zonesGrid.merged }) : [];
     zRank = new Map(rows.map((r, i) => [r.id, i + 1]));
     zLegal = new Map();
     zMultiOb = new Set(rows.map(r => (r.fields || {}).oblast || '')).size > 1;
