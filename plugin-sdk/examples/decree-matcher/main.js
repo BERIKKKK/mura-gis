@@ -20,10 +20,24 @@ const ready = Promise.all(['lib/files.js', 'lib/decree.js', 'lib/match.js'].map(
 
 /* ======================= Сақтау (mura.storage) =======================
    index — [{ id, title_kk, title_ru, number, date, regNumber, regDate, edition, category, oblast, rows, districts, files, loadedAt }]
-   d:<id> — { id, meta, rows: [[n, аудан_kk, аудан_ru, атау_kk, атау_ru, мерзім_kk, мерзім_ru, түр, орны_kk, орны_ru, lat, lon]] } */
-const COLS = ['n', 'district_kk', 'district_ru', 'name_kk', 'name_ru', 'period_kk', 'period_ru', 'type', 'place_kk', 'place_ru', 'lat', 'lon'];
+   d:<id> — { id, meta, rows: [[n, аудан_kk, аудан_ru, атау_kk, атау_ru, мерзім_kk, мерзім_ru, түр, орны_kk, орны_ru, lat, lon, облыс_kk, облыс_ru]] }
+   (облыс — тек республикалық тізімде; 1.1.1 дейін сақталған жолдарда соңғы екі баған жоқ) */
+const COLS = ['n', 'district_kk', 'district_ru', 'name_kk', 'name_ru', 'period_kk', 'period_ru', 'type', 'place_kk', 'place_ru', 'lat', 'lon', 'oblast_kk', 'oblast_ru'];
 const pack = r => COLS.map(k => (r[k] == null ? '' : r[k]));
-const unpack = a => { const r = {}; COLS.forEach((k, i) => { r[k] = a[i] === '' ? (k === 'lat' || k === 'lon' ? null : '') : a[i]; }); return r; };
+const unpack = a => {
+  const r = {};
+  COLS.forEach((k, i) => { r[k] = a[i] === '' || a[i] == null ? (k === 'lat' || k === 'lon' ? null : '') : a[i]; });
+  // Бұрын сақталған республикалық тізім: «аудан» орнында облыс тұр — аудан орналасқан жерінен алынады
+  if (!r.oblast_kk && !r.oblast_ru && (DMDecree.isOblast(r.district_kk) || DMDecree.isOblast(r.district_ru))) {
+    for (const l of ['kk', 'ru']) {
+      const o = r['district_' + l];
+      r['oblast_' + l] = o;
+      r['district_' + l] = '';
+      if (/\s(облысы|область)$|^область\s/i.test(o)) { const x = DMDecree.splitDistrict(r['place_' + l]); r['district_' + l] = x.district; r['place_' + l] = x.place; }
+    }
+  }
+  return r;
+};
 const cache = new Map();                               // id → { id, meta, prepared }
 async function index() { const v = await mura.storage.get('index'); return Array.isArray(v) ? v : []; }
 async function decrees() {
@@ -134,10 +148,10 @@ function merge(id, kk, ru) {
   for (const k of kk.rows) {
     const r = byN.get(k.n) || {};
     if (byN.has(k.n)) used.add(k.n);
-    rows.push({ n: k.n, district_kk: k.district, district_ru: r.district || '', name_kk: k.name, name_ru: r.name || '', period_kk: k.period, period_ru: r.period || '',
+    rows.push({ n: k.n, oblast_kk: k.oblast || '', oblast_ru: r.oblast || '', district_kk: k.district, district_ru: r.district || '', name_kk: k.name, name_ru: r.name || '', period_kk: k.period, period_ru: r.period || '',
       type: k.type || r.type || '', place_kk: k.place, place_ru: r.place || '', lat: k.lat != null ? k.lat : r.lat, lon: k.lon != null ? k.lon : r.lon });
   }
-  for (const r of ru.rows) if (!used.has(r.n)) rows.push({ n: r.n, district_kk: '', district_ru: r.district, name_kk: '', name_ru: r.name, period_kk: '', period_ru: r.period, type: r.type, place_kk: '', place_ru: r.place, lat: r.lat, lon: r.lon });
+  for (const r of ru.rows) if (!used.has(r.n)) rows.push({ n: r.n, oblast_kk: '', oblast_ru: r.oblast || '', district_kk: '', district_ru: r.district, name_kk: '', name_ru: r.name, period_kk: '', period_ru: r.period, type: r.type, place_kk: '', place_ru: r.place, lat: r.lat, lon: r.lon });
   rows.sort((a, b) => a.n - b.n);
   const meta = { ...ru.meta, ...kk.meta, title_kk: kk.meta.title, title_ru: ru.meta.title, oblast: kk.meta.oblast || '', category: kk.meta.category || ru.meta.category };
   const warn = [...kk.warnings.map(w => langName('kk') + ': ' + w), ...ru.warnings.map(w => langName('ru') + ': ' + w)];
@@ -235,14 +249,14 @@ mura.commands.register('suggest', async ctx => {
       const r = x.row, m = x.dec.meta || {};
       const nm = ru ? r.name_ru || r.name_kk : r.name_kk || r.name_ru;
       const per = ru ? r.period_ru || r.period_kk : r.period_kk || r.period_ru;
-      const dist = ru ? r.district_ru || r.district_kk : r.district_kk || r.district_ru;
+      const dist = [ru ? r.district_ru || r.district_kk : r.district_kk || r.district_ru, ru ? r.oblast_ru || r.oblast_kk : r.oblast_kk || r.oblast_ru].filter(Boolean).join(', ');
       const detail = [dist, per, x.d != null && x.d < 50000 ? fmtDist(x.d) + (x.approx && x.village ? ' (' + t('fromVillage', { village: x.village }) + ')' : '') : '',
         x.nameScore && x.nameScore < 0.999 ? t('similar', { p: Math.round(x.nameScore * 100) }) : '', t('decree', { no: m.number || '?', date: fmtDate(m.date) || '—' })].filter(Boolean).join(' · ');
       const fields = { name: r.name_kk, name_ru: r.name_ru, period: r.period_kk, period_ru: r.period_ru, place: r.place_kk, place_ru: r.place_ru };
       if (r.type) fields.type = r.type;
       if (m.category) fields.category = m.category;
       if (r.district_kk) fields.district = r.district_kk;
-      if (m.oblast) fields.oblast = m.oblast;
+      if (r.oblast_kk || m.oblast) fields.oblast = r.oblast_kk || m.oblast;
       return { title: '№' + r.n + ' ' + nm, detail, fields };
     }),
   };

@@ -146,7 +146,7 @@
     return (dec.rows || []).map(r => ({
       r,
       kk: key(r.name_kk || ''), ru: key(r.name_ru || ''),
-      dk: fold(r.district_kk || ''), dr: fold(r.district_ru || ''),
+      dk: fold(r.district_kk || ''), dr: fold(r.district_ru || ''), ok: fold(r.oblast_kk || ''),
       pk: parsePlace(r.place_kk, 'kk'), pr: parsePlace(r.place_ru, 'ru'),
     }));
   }
@@ -196,6 +196,7 @@
       if (dec.meta && dec.meta.oblast && q.oblast && fold(dec.meta.oblast) !== fold(q.oblast)) continue;
       const dset = new Set(dec.prepared.flatMap(x => [x.dk, x.dr]).filter(Boolean));
       for (const x of dec.prepared) {
+        if (x.ok && q.oblast && x.ok !== fold(q.oblast)) continue;      // республикалық тізім: жол басқа облыста
         let ns = 0;
         if (hasName) {
           ns = Math.max(sim(qk, x.kk), sim(qk, x.ru), sim(qr, x.ru), sim(qr, x.kk));

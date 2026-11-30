@@ -1,7 +1,8 @@
 /* Атау сәйкестендіргіш: қаулы мәтінін талдау — тілі, қаулының мәліметтері (нөмірі, күні, тіркеу нөмірі, редакциясы),
    ескерткіштер тізімінің кестесі (№, атауы, мерзімі, түрі, орналасқан жері, болса — координаттары), аудан жолдары.
    Кіріс — files.js нәтижесі (DOCX: кестелер; PDF: беттердегі мәтін бөліктері — кесте координаттан қалпына келтіріледі).
-   Нәтиже: { lang, meta, rows: [{ n, district, name, period, typeRaw, type, place, lat?, lon? }], expected, warnings }. */
+   Нәтиже: { lang, meta, rows: [{ n, district, oblast?, name, period, typeRaw, type, place, lat?, lon? }], expected, warnings }.
+   Республикалық тізімде бөлім — облыс (oblast), ал аудан орналасқан жерінің басынан алынады (splitDistrict). */
 (function (root, factory) {
   const m = factory();
   if (typeof module === 'object' && module.exports) module.exports = m; else root.DMDecree = m;
@@ -149,18 +150,52 @@
     if (/категор|санат/.test(h)) return 'category';
     return '';
   }
-  const DISTRICT_RE = /^(город|г\.)\s|\s(район|районы|ауданы|қаласы|қ\.)$|^[^0-9]{2,40}\s(район|ауданы)$/i;
+  const DISTRICT_RE = /^(город|г\.)\s|\s(район|районы|ауданы|қаласы|қ\.|облысы|область)$|^[^0-9]{2,40}\s(район|ауданы)$|^область\s\S+$/i;
+  /* ---------- Республикалық тізім: бөлім — облыс, аудан «Орналасқан жері» бағанының басында ---------- */
+  const OBLAST_RE = /\s(облысы|область)$|^область\s\S+$/i;
+  const CITY_RE = /^(Астана|Алматы|Шымкент)\sқаласы$|^город\s(Астана|Алматы|Шымкент)$/i;
+  /** Бөлім жолы облыс не республикалық маңызы бар қала ма. */
+  const isOblast = s => OBLAST_RE.test(sp(s)) || CITY_RE.test(sp(s));
+  const ruNom = w => w.replace(/ского$/, 'ский').replace(/цкого$/, 'цкий').replace(/ного$/, 'ный');
+  /**
+   * Орналасқан жерінің басындағы аудан (не облыстық маңызы бар қала): { district, place } — place-тен аудан алынған.
+   * «Байғанин ауданы, Жарқамыс ауылынан …» → «Байғанин ауданы» + «Жарқамыс ауылынан …»;
+   * «Жамбыл ауданының Қарабастау ауылы» → «Жамбыл ауданы» + «Қарабастау ауылы»;
+   * «Байганинский район, в 66,9 километрах …» → «Байганинский район» + «в 66,9 километрах …»;
+   * «село Карабастау Жамбылского района» → «Жамбылский район» + «село Карабастау».
+   * Аудан табылмаса не орнында одан басқа ештеңе қалмаса — орны өзгермейді.
+   */
+  function splitDistrict(place) {
+    const s = sp(place);
+    const out = (district, rest) => ({ district: sp(district), place: sp(rest) || s });
+    let m;
+    if ((m = /^((?:[^\s,;]+\s){1,3}?(?:ауданы|қаласы|район))(?:\s*[,;]\s*|\s+(?=[А-ЯЁӘҒҚҢӨҰҮҺІ0-9])|$)/.exec(s))) return out(m[1], s.slice(m[0].length));
+    if ((m = /^(город\s[^,;]{2,40}?)(?:\s*[,;]\s*|$)/.exec(s))) return out(m[1], s.slice(m[0].length));
+    if ((m = /^((?:[^\s,;]+\s){1,3}?)(ауданы|қаласы)ның\s+/.exec(s))) {
+      const r = out(m[1] + m[2], s.slice(m[0].length));
+      return /^[А-ЯӘҒҚҢӨҰҮҺІ]/.test(s.slice(m[0].length)) ? r : { district: r.district, place: s };
+    }
+    if ((m = /\s((?:[А-ЯЁ]\.\s?)?[А-ЯЁ][^\s,;.]*(?:ского|цкого|ного))\s+района(?=[\s,;.)]|$)/.exec(s))) {
+      const rest = sp(s.slice(0, m.index) + s.slice(m.index + m[0].length));
+      return { district: ruNom(m[1]) + ' район', place: /[А-ЯЁ0-9]/.test(rest) ? rest : s };
+    }
+    return { district: '', place: s };
+  }
   const NUM_RE = /^(\d{1,4})\s*\.?$/;
   const TOTAL_RE = /^(всего|итого|барлығы|жиыны|барлиғы)\b/i;
 
   /** Жалпы кесте пішімі: rows = [{ kind: 'section', text } | { kind: 'row', cells: [lines[]] }], roles. */
   function interpret(table, roles, lang) {
     const out = [], warnings = [];
-    let district = '', seq = 0;
+    let district = '', oblast = '', seq = 0;
     const col = r => roles.indexOf(r);
     const iNum = col('num'), iName = col('name'), iType = col('type'), iPlace = col('place'), iCoord = col('coord'), iPer = col('period'), iCat = col('category');
     for (const r of table) {
-      if (r.kind === 'section') { district = sp(r.text); continue; }
+      if (r.kind === 'section') {
+        const t = sp(r.text);
+        if (isOblast(t)) { oblast = t; district = ''; } else district = t;
+        continue;
+      }
       const cell = i => (i >= 0 && r.cells[i] ? r.cells[i] : []);
       const numTxt = joinLines(cell(iNum));
       const nm = NUM_RE.exec(numTxt);
@@ -169,7 +204,11 @@
       const np = iPer >= 0 ? { name: joinLines(cell(iName)), period: joinLines(cell(iPer)) } : splitNamePeriod(cell(iName));
       if (!np.name) continue;
       const typeRaw = joinLines(cell(iType));
-      const rec = { n, district, name: np.name, period: np.period, typeRaw, type: typeCode(typeRaw), place: joinLines(cell(iPlace)) };
+      let dist = district, place = joinLines(cell(iPlace));
+      // Облыс бөлімінде аудан жолы жоқ — аудан орналасқан жерінен алынады (республикалық маңызы бар қалада — жоқ)
+      if (oblast && !district && OBLAST_RE.test(oblast)) ({ district: dist, place } = splitDistrict(place));
+      const rec = { n, district: dist, name: np.name, period: np.period, typeRaw, type: typeCode(typeRaw), place };
+      if (oblast) rec.oblast = oblast;
       if (iCat >= 0) rec.categoryRaw = joinLines(cell(iCat));
       if (iCoord >= 0) { const c = parseCoord(joinLines(cell(iCoord))); if (c) { rec.lat = +c.lat.toFixed(7); rec.lon = +c.lon.toFixed(7); } }
       out.push(rec);
@@ -333,5 +372,5 @@
     return { lang, meta: m, rows, districts, expected: src.expected || 0, roles: src.roles, warnings };
   }
 
-  return { analyze, detectLang, isPeriod, splitNamePeriod, joinLines, typeCode, parseCoord, meta };
+  return { analyze, detectLang, isPeriod, splitNamePeriod, joinLines, typeCode, parseCoord, meta, isOblast, splitDistrict };
 });
