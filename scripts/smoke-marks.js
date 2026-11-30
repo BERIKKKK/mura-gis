@@ -40,15 +40,15 @@ async function run(win) {
     ];
     for (const m of add) await M.api('save', { data: JSON.stringify({ ...base, ...m }) });
     out.count = M.items.length;
-    M.openPanel(); await wait(300);
+    M.setTab('marks'); await wait(300);
     out.order = M.filtered().map(m => (m.district || '—') + ' / ' + m.name);
-    out.cards = document.querySelectorAll('#mkList .mk-card').length;
+    out.cards = document.querySelectorAll('#marksGrid .mg-row').length + ' жол / ' + document.querySelectorAll('#marksGrid .mg-gr').length + ' бөлім: ' + [...document.querySelectorAll('#marksGrid .mg-gr')].map(x => x.textContent).join(' | ');
     out.title = document.getElementById('mkTitle').value;
     out.pins = document.querySelectorAll('.mk-pin').length;
     out.pinColors = [...new Set([...document.querySelectorAll('.mk-pin svg path')].map(p => p.getAttribute('fill')).filter(c => /^#/.test(c||'')))].join(' ');
     out.sections = M.exportSections().map(x => x.title + ' [' + x.marks.length + ']');
     out.titleMulti = document.getElementById('mkTitle').disabled + ' ' + document.getElementById('mkTitleMulti').textContent.slice(0, 60);
-    out.obFilter = !document.getElementById('mkFOblast').hidden;
+    out.obFilter = document.querySelectorAll('#marksGrid select[data-f="oblast"] option').length - 1;
     const ob = document.getElementById('qaOblast');
     out.regions = ob.tagName + ' ' + ob.options.length + ' / remembered ' + MuraRegions.remembered() + ' / districts ' + document.getElementById('qaDistrict').options.length;
     ob.value = 'Жетісу облысы'; out.progDistricts = [...document.getElementById('qaDistrict').options].map(o => o.value).slice(1, 4).join(', ');
@@ -89,7 +89,7 @@ async function run(win) {
     // Құралдар жолағының реті және «Аяқтау» → мәліметтер терезесі → сақтау
     M.closePanel();
     out.toolbar = [...document.querySelectorAll('#qaTmain .qa-tgroup')].map(g => [...g.querySelectorAll('.qa-tbtn')].map(b => b.id.replace(/^(qa|mk)/, '')).join(',')).join(' | ');
-    out.savedLabel = document.querySelector('#qaOpenSaved .qa-tl').textContent + ' / ' + document.getElementById('qaPanelSavedT').textContent;
+    out.savedLabel = document.querySelector('#qaOpenSaved .qa-tl').textContent + ' / ' + document.querySelector('#zonesGrid .mg-title').textContent;
     out.finish0 = document.getElementById('qaFinish').disabled;
     out.saveHidden = getComputedStyle(document.getElementById('qaSave')).display;
     await M.api('save', { data: JSON.stringify({ name: 'Ішкі тест кешені', oblast: 'Ақтөбе облысы', district: 'Қарғалы ауданы', period: 'орта ғасырлар', place: 'Үлгі орны', type: 'ensemble', category: 'local', status: 'state', lat: 50.4123, lon: 57.0412 }) });
@@ -115,7 +115,7 @@ async function run(win) {
     out.infoHidden = getComputedStyle(document.getElementById('qaOpenInfo')).display;
     // «Қорғау аймақтары» → «Өңдеу»: жазба ашылып, мәліметтер терезесі шығады
     document.getElementById('qaOpenSaved').click(); await wait(300);
-    const ze = document.querySelector('[data-zedit]');
+    const ze = document.querySelector('#zonesGrid .mg-row [data-act="edit"]');
     out.savedActs = ze ? [...ze.parentNode.querySelectorAll('button')].map(b => b.textContent).join(', ') : 'жоқ';
     ze?.click(); await wait(800);
     out.zedit = 'dialog ' + !!document.querySelector('.zd-dlg') + ', loaded ' + __qa.state.loadedName + ', title ' + (document.getElementById('zdT') || {}).textContent;
@@ -136,8 +136,8 @@ async function run(win) {
     out.inClear = JSON.stringify(document.getElementById('qaInLat').value + document.getElementById('qaInLon').value) + ', × hidden ' + document.getElementById('qaInClear').hidden;
     out.exportHidden = getComputedStyle(document.getElementById('qaExportBtn')).display;
     document.getElementById('qaOpenSaved').click(); await wait(300);
-    out.savedActs2 = [...document.querySelector('.qa-sc-act').querySelectorAll('button')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.textContent).join(', ');
-    document.querySelector('[data-zexp]').click(); await wait(200);
+    out.savedActs2 = [...document.querySelector('#zonesGrid .mg-row .mg-act').querySelectorAll('button')].map(b => b.textContent).join(', ');
+    document.querySelector('#zonesGrid .mg-row [data-act="exp"]').click(); await wait(200);
     out.expMenu = [...document.querySelectorAll('.mura-ctx button')].map(b => b.querySelector('span').firstChild.textContent).join(' | ');
     out.expOpts = !!document.querySelector('#qaPanelSaved .zd-expopts #qaGeoMode') + ' / ' + (document.querySelector('.zd-combt') || {}).textContent;
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -247,7 +247,7 @@ async function run(win) {
     eq(rA.fields.gen, __qa.genitive('Синхрон-II қорғаны'), 'ілік септігі'); eq(rA.mark_id, sA.id, 'байланыс қалды');
     out.syncToast1 = document.getElementById('qaToast').textContent;
     // 2) аймақ ашылып, өзгертіліп сақталды → белгі жаңарады
-    document.querySelector('[data-open="' + zA + '"]').click(); await wait(300); okBtn(); await wait(600);
+    __qa.openSaved(zA); await wait(300); okBtn(); await wait(600);
     eq(__qa.state.loadedId + ' ' + __qa.state.markId, zA + ' ' + sA.id, 'аймақ ашылды');
     const qp = document.getElementById('qaPlace'); qp.value = 'Б ауылынан 1 км'; qp.dispatchEvent(new Event('input'));
     const qt = document.getElementById('qaType'); qt.value = 'ensemble'; qt.dispatchEvent(new Event('change'));
@@ -274,7 +274,7 @@ async function run(win) {
     eq(!!document.querySelector('.qa-dlg-back') + ' ' + __qa.state.loadedId + ' ' + __qa.state.pts.length + ' ' + document.getElementById('qaSavedCount').textContent + ' ' + cbtn.textContent,
       'false null 0 ' + nSaved + ' Тазалау', 'жазба жабылды');
     out.closeToast = document.getElementById('qaToast').textContent;
-    document.querySelector('[data-open="' + zA + '"]').click(); await wait(600);
+    __qa.openSaved(zA); await wait(600);
     qp.value = 'өзгерген'; qp.dispatchEvent(new Event('input')); await wait(50);
     cbtn.click(); await wait(300);
     out.closeDirtyAsk = (document.querySelector('.qa-dlg-back') || {}).textContent;
@@ -282,7 +282,7 @@ async function run(win) {
     eq(__qa.state.loadedId, zA, 'бас тартса — жазба ашық қалады');
     cbtn.click(); await wait(300); okBtn(); await wait(300);
     eq(__qa.state.loadedId + ' ' + (await zrec(zA)).fields.place, 'null В ауылынан 5 км', 'сақтамай жабылды, жазба өзгермеді');
-    document.querySelector('[data-open="' + zA + '"]').click(); await wait(600);
+    __qa.openSaved(zA); await wait(600);
     eq(names.join(' | '),'Синхрон-II_қорғаны_қорғау_аймағы.geojson | Ескерткіштер_тізімі_D.geojson | Синхрон-II_қорғаны_охранная_зона.geojson | Список_памятников_D.geojson', 'файл атауы тілге қарай');
     // 4) «Белгілермен синхрондау»: атауы бірдей жақын белгімен байланыстыру, белгісі жоқ аймаққа белгі жасау
     await M.api('save', { data: JSON.stringify({ ...base, name: 'Синхрон-III обасы', district: 'Мәртөк ауданы', lat: 50.61, lon: 57.61 }) });
@@ -298,7 +298,7 @@ async function run(win) {
     out.syncToast3 = document.getElementById('qaToast').textContent;
     await __qa.syncAllMarks(); await wait(100);
     eq(document.getElementById('qaToast').textContent, 'Барлық аймақ белгілермен синхрондалған.', 'қайта синхрондау — өзгеріс жоқ');
-    out.syncBadges = document.querySelectorAll('#qaSaved .qa-mk').length + ' / ' + document.querySelectorAll('#qaSaved .qa-sc').length;
+    out.syncBadges = __qa.zonesGrid.rows.filter(r => r.mark_id && M.items.some(m => m.id === r.mark_id)).length + ' / ' + __qa.zonesGrid.rows.length;
 
     // 5) аймақ алдымен сызылды, белгі кейін қойылды → белгі терезесінде аймақ ұсынылады, мәліметтері толтырылады, сақтағанда байланысады
     const zD = (await zapi('save', { data: JSON.stringify({ fields: zf('Сәйкес-V қорғаны', { name_ru: 'Курган Сайкес-V', period: 'ерте темір дәуірі', place: 'Д ауылынан 4 км', type: 'archeo' }), pts: sq(50.63, 57.63) }) })).id;
@@ -358,7 +358,7 @@ async function run(win) {
     const plB = document.getElementById('plListBtn');
     eq(plB.getAttribute('aria-expanded') + ' ' + document.getElementById('plCount').textContent, 'true 1', '«Өзге нысандар» батырмасы');
     document.getElementById('mkListBtn').click(); await wait(100);
-    eq(document.getElementById('mkTabMarks').hidden + ' ' + plB.getAttribute('aria-expanded'), 'false false', '«Ескерткіштер» қойындысына ауысты');
+    eq(document.getElementById('marksGrid').hidden + ' ' + plB.getAttribute('aria-expanded') + ' ' + document.getElementById('mkPanel').hidden, 'false false true', '«Ескерткіштер» кестесі ашылды');
     plB.click(); await wait(100);
     eq(document.getElementById('mkTabPlaces').hidden, false, '«Өзге нысандар» қойындысы ашылды');
     plB.click(); await wait(100);
@@ -399,17 +399,18 @@ async function run(win) {
     MuraRoutes.closePanel(); M.setTab('marks');
 
     // Картада тек сүзгідегілер: аудан + түрі → құралдар жолағында «1/N», белгі картадан алынады; сүзгіні тазарту → бәрі
-    const fset = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change')); };
+    const fset = (k, v) => { const el = document.querySelector('#marksGrid select[data-f="' + k + '"]'); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
     const total = M.items.length;
-    fset('mkFDistrict', 'Алға ауданы'); fset('mkFType', 'arch'); await wait(100);
+    fset('district', 'Алға ауданы'); fset('type', 'arch'); await wait(100);
     eq(document.getElementById('mkCount').textContent, '1/' + total, 'картада тек сүзгідегілер');
-    eq(document.getElementById('mkFReset').hidden, false, '«Сүзгіні тазарту» көрінеді');
+    const fReset = document.querySelector('#marksGrid .mg-reset');
+    eq(fReset.hidden + ' ' + M.filtered().length, 'false 1', '«Сүзгіні тазарту» көрінеді, кестеде 1 жол');
     document.getElementById('mkMapF').click(); await wait(100);
     eq(document.getElementById('mkCount').textContent, String(total), 'ауыстырғыш өшірулі — картада бәрі');
     document.getElementById('mkMapF').click(); await wait(100);
     eq(document.getElementById('mkCount').textContent, '1/' + total, 'ауыстырғыш қайта қосулы');
-    document.getElementById('mkFReset').click(); await wait(100);
-    eq(document.getElementById('mkCount').textContent + ' ' + document.getElementById('mkFReset').hidden, total + ' true', 'сүзгі тазартылды');
+    fReset.click(); await wait(100);
+    eq(document.getElementById('mkCount').textContent + ' ' + fReset.hidden, total + ' true', 'сүзгі тазартылды');
 
     const g = M.geojson(M.filtered(), 'x'); out.geo = g.features.length + ' ' + JSON.stringify(g.features[0].geometry);
     const d = await M.buildDocx(); out.docx = d.size;

@@ -304,23 +304,13 @@ function escapeHtml(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;
 fin?.addEventListener('click', openDialog);
 globalThis.MuraZone = { openDialog, closeDialog, ready, fillFromMark, startFromMark };
 
-/* Бос тізім мәтіні «Сақтау» батырмасына сілтейді — бағдарламада ол «Аяқтау» */
-const savedBox = $('qaSaved');
-if (savedBox) new MutationObserver(() => {
-  const e = savedBox.querySelector('.qa-empty');
-  if (!e) return;
-  for (const [a, b] of [['«Сақтау»', '«Аяқтау»'], ['«Сохранить»', '«Завершить»']]) if (e.textContent.includes(a)) e.textContent = e.textContent.replace(a, b);
-}).observe(savedBox, { childList: true, subtree: true });
-
-/* «Қорғау аймақтары» тізімі: әр жазбада «Өңдеу» — жазбаны ашып, мәліметтер терезесін бірден көрсетеді
-   («Ашу» — тек картаға ашады: шекараны түзетіп, кейін «Аяқтау» басуға болады) */
+/* «Қорғау аймақтары» тізімі (ортақ кесте, qorgau/app.js): «Өңдеу» — жазбаны ашып, мәліметтер терезесін бірден көрсетеді
+   («Ашу» — тек картаға ашады: шекараны түзетіп, кейін «Аяқтау» басуға болады). Жазба идентификатор бойынша ашылады. */
 /** Жазбаны редакторға ашу (қажет болса — app.js сақталмаған өзгерістер туралы сұрайды); ашылса — true. */
 async function ensureLoaded(id) {
   const st = QA.state;
   if (st.loadedId === id) return true;
-  const open = savedBox && savedBox.querySelector('[data-open="' + CSS.escape(id) + '"]');
-  if (!open) return false;
-  open.click();
+  if (!QA.openSaved || !QA.openSaved(id)) return false;
   for (let i = 0; i < 1200 && st.loadedId !== id; i++) {
     await new Promise(r => setTimeout(r, 100));
     if (st.loadedId !== id && i > 3 && !document.querySelector('.qa-dlg-back')) return false;   // бас тартты
@@ -328,50 +318,9 @@ async function ensureLoaded(id) {
   return st.loadedId === id;
 }
 async function editRecord(id) {
-  const st = QA.state;
-  if (st.loadedId !== id) {
-    const open = savedBox && savedBox.querySelector('[data-open="' + CSS.escape(id) + '"]');
-    if (!open) return;
-    open.click();                                   // app.js: сақталмаған өзгерістер болса — өзі сұрайды
-    for (let i = 0; i < 1200 && st.loadedId !== id; i++) {
-      await new Promise(r => setTimeout(r, 100));
-      if (st.loadedId !== id && i > 3 && !document.querySelector('.qa-dlg-back')) return;   // бас тартты
-    }
-    if (st.loadedId !== id) return;
-  }
+  if (!(await ensureLoaded(id))) return;
   globalThis.QAUI?.closePanel?.();
   openDialog();
-}
-if (savedBox) {
-  const addEdit = () => {
-    for (const act of savedBox.querySelectorAll('.qa-sc-act')) {
-      if (act.querySelector('[data-zedit]')) continue;
-      const open = act.querySelector('[data-open]');
-      if (!open) continue;
-      if (!open.disabled) open.textContent = 'Ашу';
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'lnk'; b.dataset.zedit = open.getAttribute('data-open');
-      b.textContent = 'Өңдеу'; b.title = 'Мәліметтерді өңдеу (атауы, орналасқан жері, аймақ өлшемдері) және сақтау';
-      open.after(b);
-      // Экспорт: әр ескерткіштің өз экспорты (GeoJSON, Word, сызба PNG) — бір батырмадан
-      const geo = act.querySelector('[data-geo]');
-      if (geo) {
-        geo.classList.add('mura-gone');
-        const x = document.createElement('button');
-        x.type = 'button'; x.className = 'lnk'; x.dataset.zexp = geo.getAttribute('data-geo');
-        x.textContent = 'Экспорт ▾'; x.title = 'Осы ескерткіштің қорғау аймағын экспорттау: GeoJSON, Word (DOCX), сызба (PNG)';
-        geo.before(x);
-      }
-    }
-  };
-  new MutationObserver(addEdit).observe(savedBox, { childList: true, subtree: true });
-  addEdit();
-  savedBox.addEventListener('click', e => {
-    const b = e.target.closest('[data-zedit]');
-    if (b) { editRecord(b.dataset.zedit); return; }
-    const x = e.target.closest('[data-zexp]');
-    if (x) exportMenu(x.dataset.zexp, x);
-  });
 }
 
 /* Жеке экспорт: GeoJSON — жазбаның өзінен (ашпай); Word мен сызба — жазба ашылып, «Мәліметтер» панеліндегі экспорт арқылы */
@@ -381,7 +330,7 @@ const ICX = {
   png: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
 };
 async function exportRecord(id, kind) {
-  if (kind === 'geo') { savedBox.querySelector('[data-geo="' + CSS.escape(id) + '"]')?.click(); return; }
+  if (kind === 'geo') { QA.recordGeojson?.(id); return; }
   if (!(await ensureLoaded(id))) return;
   const btn = $(kind === 'docx' ? 'qaDocx' : 'qaPng');
   for (let i = 0; i < 50 && btn.disabled; i++) await new Promise(r => setTimeout(r, 100));   // аймақтар есептелгенше
@@ -400,7 +349,7 @@ function exportMenu(id, anchor) {
 
 /* Жеке экспорт баптаулары («Мәліметтер» панелінен) — «Қорғау аймақтары» панеліне; төменде — біріктіріп экспорттау */
 {
-  const opts = document.querySelector('#qaResSec .qa-opts'), db = $('qaPanelSaved')?.querySelector('.qa-db'), df = $('qaPanelSaved')?.querySelector('.qa-df');
+  const opts = document.querySelector('#qaResSec .qa-opts'), df = $('qaSavedFoot'), db = df;
   if (opts && db) {
     const d = document.createElement('details');
     d.className = 'qa-combine zd-expopts';
@@ -412,3 +361,4 @@ function exportMenu(id, anchor) {
 }
 globalThis.MuraZone.editRecord = editRecord;
 globalThis.MuraZone.exportRecord = exportRecord;
+globalThis.MuraZone.exportMenu = exportMenu;

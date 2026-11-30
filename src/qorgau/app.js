@@ -11,7 +11,8 @@
    Координаттар — WGS 84 географиялық (° ' "). Экспорт: GeoJSON, PNG сызба, DOCX.
    Өлшеу құралдары: азимут көрсеткіші, қабырғаны дәл бұрышқа (45°, 90° т.б.) туралау, сызықтарға
    магниттелетін перпендикуляр сызғыш, циркуль. Бәрі браузерде жүреді. */
-import { compareNames, matchesText } from '../marks/sort.js';
+import { compareNames, compareText, compareDistricts, compareMarks, matchesText } from '../marks/sort.js';
+import { createGrid } from '../js/grid.js';
 import { bindPeriodSync } from '../marks/periods.js';
 
 const L = globalThis.L;
@@ -1640,16 +1641,12 @@ function recordZones(rec) {
   if (D.some(d => !(d > 0))) return { error: 'dist' };
   return computeZones((rec.pts || []).map(p => ({ lat: +p.lat, lon: +p.lon })), D, rec.custom);
 }
-const collator = new Intl.Collator('kk', { sensitivity: 'base', numeric: true });
-/** Құжаттағы рет: аудан, содан кейін атау (ауданы жоқтар соңында); атау мен аудан — l тілінде. */
+/** Құжаттағы рет — мемлекеттік тізімнің реті (marks/sort.js → compareMarks): облыс, аудан (облыс орталығы — бірінші,
+    ауданы жоқтар соңында), аудан ішінде археология — соңында, содан кейін атау (l тілінде). Аудандардың реті — қазақша атауы бойынша. */
 function sortRecords(list, l = UI) {
   const nm = r => (I18N.field ? I18N.field(r.fields || r, 'name', l) : r.name) || r.name || '';
-  const ds = r => { const d = String(r.district || ''); return l === 'ru' && REG && d ? REG.ru(d, (r.fields || {}).oblast) : d; };
-  return list.slice().sort((a, b) => {
-    const da = ds(a), db = ds(b);
-    if (!da !== !db) return da ? -1 : 1;
-    return collator.compare(da, db) || compareNames(nm(a), nm(b));
-  });
+  const key = r => { const f = r.fields || {}; return { oblast: f.oblast || '', district: r.district || '', type: f.type, name: nm(r), period: f.period || '' }; };
+  return list.map(r => [r, key(r)]).sort((a, b) => compareMarks(a[1], b[1])).map(x => x[0]);
 }
 
 /**
@@ -1971,7 +1968,7 @@ function importDialog(mons, fileName) {
       const r = await saveImported(pick.map(importRecord));
       done();
       saved = r.items || saved; savedLoaded = true; renderSaved();
-      if (globalThis.QAUI) globalThis.QAUI.openPanel('saved', { trigger: $('qaOpenSaved') });
+      zonesGrid.open();
       toast(tx(r.added + ' қорғау аймағы тізімге сақталды', 'Сохранено охранных зон в список: ' + r.added) + (r.errors.length ? tx('; сақталмады: ', '; не сохранены: ') + r.errors.join(', ') : '.'), r.errors.length > 0);
     } catch (err) { toast(tx('Сақталмады: ', 'Не сохранено: ') + err.message, true); btn.classList.remove('is-busy'); paint(); }
   });
@@ -2260,71 +2257,101 @@ const fmtDate = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleD
 
 function combStart() { const v = parseInt($('qaStart').value, 10); return v > 0 ? v : NaN; }
 
-/* ---------- Тізім: іздеу және сұрыптау ---------- */
+/* ---------- Тізім — ортақ кесте (js/grid.js): «Ескерткіштер» тізімімен бірдей ---------- */
 const TYPE_SHORT = RU
   ? { archeo: 'памятник археологии', arch: 'памятник архитектуры', art: 'монументальное искусство', sacred: 'сакральный объект', ensemble: 'ансамбль, комплекс', custom: 'вручную' }
   : { archeo: 'археологиялық ескерткіш', arch: 'сәулет ескерткіші', art: 'монументалды өнер', sacred: 'киелі объект', ensemble: 'ансамбль, кешен', custom: 'қолмен' };
-const SORT_KEY = 'qa-saved-sort';
-const savedQ = $('qaSavedQ'), savedSort = $('qaSavedSort');
-try { const v = localStorage.getItem(SORT_KEY); if (v && [...savedSort.options].some(o => o.value === v)) savedSort.value = v; } catch (e) { /* елемейміз */ }
-/** Көрсетілетін жазбалар: іздеу сүзгісі + таңдалған сұрыптау («Аудан, атауы» — біріктірілген құжаттағы рет). */
-function viewRecords() {
-  const q = savedQ.value.trim();
-  const list = q ? saved.filter(r => { const f = r.fields || {}; return [r.name, r.district, f.place, f.desc, f.period].some(v => matchesText(v, q)); }) : saved;
-  if (savedSort.value === 'date') return list.slice().sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
-  if (savedSort.value === 'name') return list.slice().sort((a, b) => compareNames(a.name, b.name));
-  return sortRecords(list);
-}
-savedQ.addEventListener('input', renderSaved);
-savedSort.addEventListener('change', () => { try { localStorage.setItem(SORT_KEY, savedSort.value); } catch (e) { /* елемейміз */ } renderSaved(); });
+const TYPE_ORDER = ['arch', 'art', 'sacred', 'ensemble', 'custom', 'archeo'];
+const shR = (n, r) => (REG && n ? REG.show(n, r) : n || '');
+const fieldOf = (r, k) => (I18N.field ? I18N.field(r.fields || {}, k, UI) : (r.fields || {})[k]) || '';
+const fmtDay = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString(LOC, { day: '2-digit', month: '2-digit', year: 'numeric' }); };
+let zRank = new Map(), zAp = new Map(), zLegal = new Map(), zMultiOb = false;
+/** Заңнамаға сәйкестігі (импортталған аймақтар): null — заң бойынша есептелген. */
+const legalOf = r => {
+  if (!r.custom) return null;
+  if (!zLegal.has(r.id)) { const Lg = checkLegal(r.pts, r.custom, r.fields || {}); zLegal.set(r.id, { bad: !Lg.ok, acc: !!r.custom.accepted, lines: Lg.ok ? [] : legalLines(Lg).filter((x, i) => Lg.items[i].status !== 'ok') }); }
+  return zLegal.get(r.id);
+};
+const legalText = r => { const g = legalOf(r); return !g ? '' : !g.bad ? tx('импорт, сәйкес', 'импорт, соответствует') : g.acc ? tx('импорт, қалдырылған', 'импорт, оставлено') : tx('⚠ сәйкес емес', '⚠ не соответствует'); };
+const zonesGrid = createGrid({
+  id: 'zones',
+  service: 'zone',
+  title: tx('Қорғау аймақтары', 'Охранные зоны'),
+  icon: '<svg class="qa-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="m9 13 2 2 4-4"/></svg>',
+  unit: tx('аймақ', 'зон'),
+  placeholder: tx('Іздеу: атауы, мерзімі, жері, ауданы…', 'Поиск: наименование, датировка, место, район…'),
+  defaultLabel: tx('Мемлекеттік тізім реті', 'Порядок Государственного списка'),
+  rowId: r => r.id,
+  search: r => { const f = r.fields || {}; return [r.name, f.name_ru, r.district, f.oblast, f.place, f.place_ru, f.desc, f.desc_ru, f.period, f.period_ru].filter(Boolean).join(' '); },
+  matches: matchesText,
+  selection: selected,
+  onSelect: () => renderSaved(),
+  rowClass: r => (r.id === state.loadedId ? 'is-current' : '') + (r.id === previewId ? ' is-active' : ''),
+  group: r => [zMultiOb ? shR((r.fields || {}).oblast) || tx('облысы көрсетілмеген', 'область не указана') : '', r.district ? shR(r.district, (r.fields || {}).oblast) : tx('Ауданы көрсетілмеген', 'Район не указан')].filter(Boolean).join(' · '),
+  columns: [
+    { key: 'no', label: '№', title: tx('Мемлекеттік тізім ретіндегі нөмірі (жобадағы)', 'Номер по порядку Государственного списка (в проекте)'), width: 54, min: 40, align: 'right',
+      text: r => String(zRank.get(r.id) || ''), sort: r => zRank.get(r.id) || 0 },
+    { key: 'name', label: tx('Атауы', 'Наименование'), width: 300, min: 120, filter: 'text', text: r => recName(r), cmp: compareNames,
+      html: r => '<span class="mg-t">' + esc(recName(r)) + '</span>' + (r.id === state.loadedId ? '<span class="mg-badge is-ok">' + tx('ашық', 'открыта') + '</span>' : '') },
+    { key: 'period', label: tx('Мерзімі', 'Датировка'), width: 150, filter: 'text', text: r => fieldOf(r, 'period'), cmp: compareText },
+    { key: 'type', label: tx('Түрі', 'Вид'), width: 170, filter: 'select', text: r => TYPE_SHORT[(r.fields || {}).type] || '', fval: r => (r.fields || {}).type || '',
+      flabel: v => TYPE_SHORT[v] || v, fcmp: (a, b) => TYPE_ORDER.indexOf(a) - TYPE_ORDER.indexOf(b), sort: r => TYPE_ORDER.indexOf((r.fields || {}).type), cmp: (a, b) => a - b },
+    { key: 'oblast', label: tx('Облыс', 'Область'), width: 150, filter: 'select', text: r => shR((r.fields || {}).oblast), fval: r => (r.fields || {}).oblast || '', flabel: v => shR(v), fcmp: compareText, cmp: compareText },
+    { key: 'district', label: tx('Аудан / қала', 'Район / город'), width: 160, filter: 'select', text: r => shR(r.district, (r.fields || {}).oblast), fval: r => r.district || '',
+      flabel: v => shR(v), fcmp: (a, b) => compareDistricts((saved.find(r => r.district === a)?.fields || {}).oblast, a, b),
+      sort: r => ((r.fields || {}).oblast || '') + '\u0001' + (r.district || ''), cmp: (a, b) => { const [oa, da] = a.split('\u0001'), [ob, db] = b.split('\u0001'); return compareText(oa, ob) || compareDistricts(oa, da, db); } },
+    { key: 'place', label: tx('Орналасқан жері', 'Местонахождение'), width: 240, filter: 'text', text: r => fieldOf(r, 'place') || fieldOf(r, 'desc'), cmp: compareText },
+    { key: 'zones', label: tx('Аймақтар, м', 'Зоны, м'), title: tx('Қорғау аймағы / құрылыс реттелетін аймақ / ландшафт аймағы, метр', 'Охранная зона / зона регулирования застройки / ландшафтная зона, м'), width: 120,
+      text: r => ['d1', 'd2', 'd3'].map(x => comma(String((r.fields || {})[x] ?? '—'))).join(' / '), sort: r => +((r.fields || {}).d1) || 0, cmp: (a, b) => a - b },
+    { key: 'pts', label: tx('Нүкте', 'Точек'), width: 64, align: 'right', text: r => String((r.pts || []).length), sort: r => (r.pts || []).length },
+    { key: 'legal', label: tx('Заңнама', 'Законодательство'), title: tx('Импортталған аймақтардың заңнамаға сәйкестігі', 'Соответствие импортированных зон законодательству'), width: 130, filter: 'select',
+      text: r => legalText(r), html: r => { const g = legalOf(r); return g ? '<span class="mg-badge' + (g.bad && !g.acc ? ' is-bad' : '') + '" title="' + esc(g.lines.join('; ')) + '">' + esc(legalText(r)) + '</span>' : ''; } },
+    { key: 'mark', label: tx('Белгі', 'Метка'), title: tx('Ескерткіш белгісімен байланысы (mark_id): атауы, мерзімі, жері т.б. екеуінде бірдей сақталады', 'Связь с меткой памятника (mark_id): наименование, датировка, место и др. синхронизируются'), width: 80, filter: 'select',
+      text: r => (linkedMark(r) ? tx('бар', 'есть') : ''), html: r => (linkedMark(r) ? '<span class="mg-badge qa-mk">' + tx('белгі', 'метка') + '</span>' : '') },
+    { key: 'ap', label: tx('Қосымша', 'Прил.'), title: tx('Біріктірілген DOCX-тегі қосымша нөмірлері (таңдалғандар)', 'Номера приложений в объединённом DOCX (выбранные)'), width: 110, text: r => zAp.get(r.id) || '' },
+    { key: 'updated', label: tx('Өзгертілді', 'Изменено'), width: 150, text: r => fmtDay(r.updated_at) + (r.updated_by ? ', ' + r.updated_by : ''), sort: r => String(r.updated_at || '') },
+  ],
+  actions: [
+    { id: 'show', label: tx('Картада', 'На карте'), title: tx('Картаға ауысып, аймақты көрсету (ағымдағы жұмыс ауыстырылмайды)', 'Перейти к карте и показать зону (текущая работа не заменяется)'), map: true, primary: true },
+    { id: 'open', label: r => (r.id === state.loadedId ? tx('Ашық', 'Открыта') : tx('Ашу', 'Открыть')), title: tx('Картаға ауысып, жазбаны ашу: шекараны түзетуге болады', 'Перейти к карте и открыть запись: можно исправить границу'), map: true, disabled: r => r.id === state.loadedId },
+    { id: 'edit', label: tx('Өңдеу', 'Изменить'), title: tx('Картаға ауысып, мәліметтерді өңдеу (атауы, орналасқан жері, аймақ өлшемдері) және сақтау', 'Перейти к карте и изменить сведения (наименование, местонахождение, размеры зон) и сохранить'), map: true, show: () => !!globalThis.MuraZone?.editRecord },
+    { id: 'exp', label: tx('Экспорт ▾', 'Экспорт ▾'), title: tx('Осы ескерткіштің қорғау аймағын экспорттау: GeoJSON, Word (DOCX), сызба (PNG)', 'Экспорт охранной зоны памятника: GeoJSON, Word (DOCX), схема (PNG)') },
+    { id: 'keep', label: tx('Қалдыру', 'Оставить'), title: tx('Импортталған аймақтарды сол күйінде қалдыру (ескерту енді шықпайды)', 'Оставить импортированные зоны как есть (предупреждение больше не показывается)'), show: r => { const g = legalOf(r); return !!(g && g.bad && !g.acc); } },
+    { id: 'recalc', label: tx('Қайта есептеу', 'Пересчитать'), title: tx('Импортталған полигондарды алып тастап, аймақтарды ескерткіш аумағынан заң бойынша есептеу', 'Убрать импортированные полигоны и рассчитать зоны от территории памятника по закону'), show: r => !!r.custom },
+    { id: 'del', label: tx('Өшіру', 'Удалить'), danger: true },
+  ],
+  onAction: (act, r, ev) => zoneAction(act, r, ev),
+  onOpen() { globalThis.QAUI?.closePanel?.(); globalThis.QAUI?.closePop?.(); globalThis.__marks?.closePanel?.(); globalThis.__marksGrid?.close(); $('qaOpenSaved').setAttribute('aria-expanded', 'true'); },
+  onClose: () => $('qaOpenSaved').setAttribute('aria-expanded', 'false'),
+  empty: () => (savedLoaded ? tx('Сақталған аймақ жоқ. Шекараны белгілеп, «' + ($('qaFinish') ? 'Аяқтау' : 'Сақтау') + '» батырмасын басыңыз.', 'Нет сохранённых зон. Обозначьте границу и нажмите «' + ($('qaFinish') ? 'Завершить' : 'Сохранить') + '».') : tx('Жүктелуде…', 'Загрузка…')),
+});
+globalThis.__zonesGrid = zonesGrid;
+// «Қорғау аймақтары» батырмасы — толық экрандағы кесте (ашық болса — картаға оралады)
+$('qaOpenSaved').addEventListener('click', () => (zonesGrid.isOpen ? zonesGrid.close() : zonesGrid.open()));
+$('qaApp').addEventListener('qa:panel', e => { if (e.detail && e.detail.name) zonesGrid.close(); });
+// Импорт, синхрондау, біріктіру баптаулары — кестенің төменгі жолағында; таңдалғандар саны — құралдар жолағында
+zonesGrid.foot.appendChild($('qaSavedFoot'));
+zonesGrid.tools.appendChild($('qaSelInfo'));
+/** Көрсетілетін жазбалар: іздеу мен баған сүзгілері, кестедегі рет. */
+const viewRecords = () => zonesGrid.view();
 
 function renderSaved() {
-  const box = $('qaSaved');
   for (const id of [...selected]) if (!saved.some(r => r.id === id)) selected.delete(id);
   $('qaSavedCount').textContent = saved.length;
-  const visible = savedLoaded ? viewRecords() : [];
-  if (!savedLoaded) box.innerHTML = '<div class="qa-empty">Жүктелуде…</div>';
-  else if (!saved.length) box.innerHTML = '<div class="qa-empty">Сақталған аймақ жоқ. Шекараны белгілеп, «Сақтау» батырмасын басыңыз.</div>';
-  else if (!visible.length) box.innerHTML = '<div class="qa-empty">' + tx('«' + esc(savedQ.value.trim()) + '» бойынша ештеңе табылмады.', 'По запросу «' + esc(savedQ.value.trim()) + '» ничего не найдено.') + '</div>';
-  else {
+  {
     const start = combStart();
     const order = sortRecords(saved.filter(r => selected.has(r.id))).map(r => r.id);
-    box.innerHTML = visible.map(r => {
-      const f = r.fields || {}, id = esc(r.id), nm = esc(recName(r));
-      const k = order.indexOf(r.id);
-      const ap = k >= 0 && start > 0 ? tx((start + 2 * k) + '–' + (start + 2 * k + 1) + '-қосымша', 'прил. ' + (start + 2 * k) + '–' + (start + 2 * k + 1)) : '';
-      const cur = r.id === state.loadedId, prev = r.id === previewId;
-      const meta = [(r.district && REG ? REG.show(r.district, f.oblast) : r.district) || tx('аудан көрсетілмеген', 'район не указан'), (r.pts || []).length + tx(' нүкте', ' точ.'), fmtDate(r.updated_at) + (r.updated_by ? ', ' + r.updated_by : '')].filter(Boolean).join(' · ');
-      const zone = tx('Аймақтар: ', 'Зоны: ') + ['d1', 'd2', 'd3'].map(x => comma(String(f[x] ?? '—'))).join(' / ') + ' м' + (TYPE_SHORT[f.type] ? ' · ' + TYPE_SHORT[f.type] : '') + (f.period ? ' · ' + f.period : '');
-      const desc = String(f.place || f.desc || '').trim();
-      const Lg = r.custom ? checkLegal(r.pts, r.custom, f) : null, bad = Lg && !Lg.ok, acc = bad && !!r.custom.accepted;
-      const legal = !r.custom ? '' : '<div class="qa-sc-legal' + (bad && !acc ? ' is-bad' : '') + '">' +
-        (bad ? (acc ? tx('Заңнамаға сәйкес емес — импортталған күйінде қалдырылған', 'Не соответствует законодательству — оставлено как импортировано') : tx('⚠ Аймақтар заңнамаға сәйкес емес', '⚠ Зоны не соответствуют законодательству')) : tx('Аймақтар импортталған полигондардан', 'Зоны из импортированных полигонов')) +
-        (bad ? '<small>' + legalLines(Lg).filter((x, i) => Lg.items[i].status !== 'ok').map(esc).join('; ') + '</small>' : '') +
-        '<span>' + (bad && !acc ? '<button type="button" class="lnk" data-legal-keep="' + id + '">' + tx('Қалдыру', 'Оставить') + '</button>' : '') +
-        '<button type="button" class="lnk" data-legal-recalc="' + id + '" title="' + tx('Импортталған полигондарды алып тастап, аймақтарды ескерткіш аумағынан заң бойынша есептеу', 'Убрать импортированные полигоны и рассчитать зоны от территории памятника по закону') + '">' + tx('Қайта есептеу', 'Пересчитать') + '</button></span></div>';
-      return '<article class="qa-sc' + (cur ? ' is-current' : '') + (prev ? ' is-preview' : '') + '">' +
-        '<input type="checkbox" data-sel="' + id + '"' + (selected.has(r.id) ? ' checked' : '') + ' aria-label="' + nm + tx(' — экспортқа таңдау', ' — выбрать для экспорта') + '">' +
-        '<div class="qa-sc-main">' +
-        '<button type="button" class="qa-sc-title" data-show="' + id + '" title="Картадан көрсету">' + nm + '</button>' +
-        (cur ? '<span class="qa-badge qa-cur">ашық</span>' : '') + (linkedMark(r) ? '<span class="qa-badge qa-mk" title="' + esc(tx('Белгімен байланысқан: атауы, мерзімі, орналасқан жері т.б. екеуінде бірдей сақталады', 'Связана с меткой: наименование, датировка, местонахождение и др. синхронизируются')) + '">' + tx('белгі', 'метка') + '</span>' : '') + (ap ? '<span class="qa-badge qa-ap">' + ap + '</span>' : '') +
-        '<div class="qa-sc-meta">' + esc(meta) + '</div>' +
-        '<div class="qa-sc-meta">' + esc(zone) + '</div>' +
-        (desc ? '<p class="qa-sc-desc">' + esc(desc) + '</p>' : '') + legal +
-        '<div class="qa-sc-act">' +
-        '<button type="button" class="lnk" data-show="' + id + '">Картадан көрсету</button>' +
-        '<button type="button" class="lnk" data-open="' + id + '"' + (cur ? ' disabled title="Бұл жазба қазір ашық"' : '') + '>' + (cur ? 'Ашық' : 'Ашу / өңдеу') + '</button>' +
-        '<button type="button" class="lnk" data-geo="' + id + '" title="Осы аймақты GeoJSON ретінде жүктеу">GeoJSON</button>' +
-        '<button type="button" class="lnk lnk--danger" data-delrec="' + id + '">Өшіру</button>' +
-        '</div></div></article>';
-    }).join('');
+    zAp = new Map(order.map((id, k) => [id, start > 0 ? tx((start + 2 * k) + '–' + (start + 2 * k + 1) + '-қосымша', 'прил. ' + (start + 2 * k) + '–' + (start + 2 * k + 1)) : '']));
+    const rows = savedLoaded ? sortRecords(saved) : [];
+    zRank = new Map(rows.map((r, i) => [r.id, i + 1]));
+    zLegal = new Map();
+    zMultiOb = new Set(rows.map(r => (r.fields || {}).oblast || '')).size > 1;
+    zonesGrid.setRows(rows);
   }
+  const visible = savedLoaded ? viewRecords() : [];
   const n = saved.filter(r => selected.has(r.id)).length;
   const vSel = visible.filter(r => selected.has(r.id)).length;
-  $('qaSelAll').checked = visible.length > 0 && vSel === visible.length;
-  $('qaSelAll').indeterminate = vSel > 0 && vSel < visible.length;
-  $('qaSelAll').disabled = !visible.length;
-  $('qaSelInfo').textContent = n ? tx('Таңдалды: ', 'Выбрано: ') + n + ' / ' + saved.length : (saved.length ? tx('Экспорт үшін белгілеңіз', 'Отметьте для экспорта') : '');
+  $('qaSelInfo').textContent = n ? tx('Таңдалды: ', 'Выбрано: ') + n + ' / ' + saved.length + (vSel < n ? tx(' (сүзгіден тыс ' + (n - vSel) + ')', ' (вне фильтра ' + (n - vSel) + ')') : '') : (saved.length ? tx('Экспорт үшін белгілеңіз', 'Отметьте для экспорта') : '');
   const start = combStart();
   // Бастапқы нөмір тақ болуы керек (тақ — мәтін беті, жұп — сызба беті). Қате өрістің астында тұрақты көрінеді.
   const startErr = !(start > 0) ? tx('Бастапқы қосымша нөмірін енгізіңіз.', 'Введите начальный номер приложения.')
@@ -2353,7 +2380,7 @@ function paintLoaded() {
 
 async function refreshSaved() {
   try { const j = await api('list'); saved = j.items || []; savedLoaded = true; }
-  catch (e) { savedLoaded = true; saved = []; renderSaved(); $('qaSaved').innerHTML = '<div class="qa-empty qa-bad">' + esc(e.message) + '</div>'; return; }
+  catch (e) { savedLoaded = true; saved = []; renderSaved(); toast(e.message, true); return; }
   const rec = state.loadedId ? saved.find(r => r.id === state.loadedId) : null;
   if (state.loadedId && !rec) { state.loadedId = null; state.loadedName = ''; cleanSig = null; save(); }
   if (rec && cleanSig === null) cleanSig = sigOf(rec.fields || {}, rec.pts, rec.custom);   // браузердегі жоба серверлік нұсқадан өзгеше ме
@@ -2617,19 +2644,16 @@ function openRecord(rec) {
   if (Lg && !Lg.ok && !state.custom.accepted) toast(tx('«' + rec.name + '» ашылды. ⚠ Импортталған аймақтар заңнамаға сәйкес емес — «Мәліметтер» панелінде: қалдыру не қайта есептеу.', 'Открыта запись «' + rec.name + '». ⚠ Импортированные зоны не соответствуют законодательству — на панели «Сведения»: оставить или пересчитать.'), true);
   else toast(tx('«' + rec.name + '» ашылды.', 'Открыта запись «' + rec.name + '».'));
 }
-$('qaSaved').addEventListener('click', async e => {
-  const findRec = attr => { const b = e.target.closest('[' + attr + ']'); return b ? saved.find(r => r.id === b.getAttribute(attr)) : undefined; };
-  let rec;
-  if ((rec = findRec('data-show'))) { showRecord(rec); return; }
-  if ((rec = findRec('data-open'))) { requestOpen(rec); return; }
-  if ((rec = findRec('data-legal-keep')) || (rec = findRec('data-legal-recalc'))) { legalAction(rec, !!e.target.closest('[data-legal-keep]')); return; }
-  if ((rec = findRec('data-geo'))) {
-    const Rk = recordZones(rec);
-    if (!Rk || Rk.error) { toast(tx('«' + rec.name + '» жазбасынан аймақ есептелмеді.', 'Для записи «' + rec.name + '» зоны не рассчитаны.'), true); return; }
-    download(JSON.stringify(geojson(Rk, infoFrom(rec.fields || {}), rec.id), null, 2), 'application/geo+json', fileBaseOf(infoFrom(rec.fields || {}).name || rec.name) + '.geojson');
-    return;
-  }
-  if ((rec = findRec('data-delrec'))) {
+/** Кестедегі әрекет (жазба идентификатор бойынша — js/grid.js): картада көрсету, ашу, өңдеу, экспорт, заңнама, өшіру. */
+async function zoneAction(act, r, ev) {
+  const rec = saved.find(x => x.id === r.id);
+  if (!rec) return;
+  if (act === 'show') { showRecord(rec); return; }
+  if (act === 'open') { requestOpen(rec); return; }
+  if (act === 'edit') { globalThis.MuraZone?.editRecord(rec.id); return; }
+  if (act === 'exp') { const b = ev && ev.target.closest('button'); globalThis.MuraZone?.exportMenu?.(rec.id, b || document.body); return; }
+  if (act === 'keep' || act === 'recalc') { legalAction(rec, act === 'keep'); return; }
+  if (act === 'del') {
     if (!(await ask(tx('«' + rec.name + '» сақталған аймағы серверден өшіріледі. Бұл әрекетті болдырмау мүмкін емес. Жалғастырасыз ба?', 'Сохранённая зона «' + rec.name + '» будет удалена. Это действие нельзя отменить. Продолжить?'), { ok: tx('Өшіру', 'Удалить'), danger: true }))) return;
     try {
       const j = await api('delete', { id: rec.id });
@@ -2639,17 +2663,15 @@ $('qaSaved').addEventListener('click', async e => {
       renderSaved(); toast(tx('«' + rec.name + '» өшірілді.', 'Запись «' + rec.name + '» удалена.'));
     } catch (err) { toast(tx('Өшірілмеді: ', 'Не удалено: ') + err.message, true); }
   }
-});
-$('qaSaved').addEventListener('change', e => {
-  const c = e.target.closest('[data-sel]'); if (!c) return;
-  if (c.checked) selected.add(c.dataset.sel); else selected.delete(c.dataset.sel);
-  renderSaved();
-});
-$('qaSelAll').addEventListener('change', e => {
-  const vis = viewRecords();                         // іздеу сүзгісі бар болса — тек көрінетіндері
-  for (const r of vis) { if (e.target.checked) selected.add(r.id); else selected.delete(r.id); }
-  renderSaved();
-});
+}
+/** Бір жазбаның GeoJSON-ы (жеке экспорт, js/zone-dialog.js). */
+function recordGeojson(id) {
+  const rec = saved.find(r => r.id === id);
+  if (!rec) return;
+  const Rk = recordZones(rec);
+  if (!Rk || Rk.error) { toast(tx('«' + rec.name + '» жазбасынан аймақ есептелмеді.', 'Для записи «' + rec.name + '» зоны не рассчитаны.'), true); return; }
+  download(JSON.stringify(geojson(Rk, infoFrom(rec.fields || {}), rec.id), null, 2), 'application/geo+json', fileBaseOf(infoFrom(rec.fields || {}).name || rec.name) + '.geojson');
+}
 
 /** Сақталған жазбаның импортталған аймақтары: «Қалдыру» (ескерту енді шықпайды) не «Қайта есептеу» (заң бойынша). */
 async function legalAction(rec, keep) {
@@ -2749,4 +2771,4 @@ refreshSaved();
 // Тест/жөндеу үшін
 /** Ағымдағы аймақтың көшірмесі (тек оқу): плагиндердің «Қорғау аймағы → Экспорт» кеңейту нүктесі үшін (js/plugins-ui.js). */
 const snapshot = () => ({ id: state.loadedId || null, markId: state.markId || null, fields: fieldValues(), pts: state.pts.map(p => ({ lat: p.lat, lon: p.lon })), ok: !!(R && !R.error), docLang: docLang() });
-globalThis.__qa = { snapshot, rectangle, computeZones, parseZonesGeojson, checkLegal, legalLines, legalDistance, refreshSaved, genitive, state, syncFromMark, syncAllMarks, syncDiff, zonesForMark, linkZoneToMark, get R() { return R; }, buildDocx, renderScheme, geojson, docText, qmlStyle, buildGeoBundle };
+globalThis.__qa = { openSaved: id => { const rec = saved.find(r => r.id === id); if (rec) requestOpen(rec); return !!rec; }, recordGeojson, zonesGrid, snapshot, rectangle, computeZones, parseZonesGeojson, checkLegal, legalLines, legalDistance, refreshSaved, genitive, state, syncFromMark, syncAllMarks, syncDiff, zonesForMark, linkZoneToMark, get R() { return R; }, buildDocx, renderScheme, geojson, docText, qmlStyle, buildGeoBundle };

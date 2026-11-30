@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/desktop.css">
 <link rel="stylesheet" href="css/marks.css">
+<link rel="stylesheet" href="css/grid.css">
 <link rel="stylesheet" href="css/routes.css">
 <link rel="stylesheet" href="css/project.css">
 <link rel="stylesheet" href="css/plan.css">
@@ -176,7 +177,7 @@ document.documentElement.classList.add('qa-full');
     <span class="qa-st" role="status"><span id="qaLoaded"></span><span class="qa-dirty" id="qaDirty" hidden>Сақталмаған өзгерістер</span></span>
     <div class="qa-topbtns">
       <button type="button" class="qa-hbtn" id="qaOpenInfo" data-panel="info" aria-controls="qaPanelInfo" aria-expanded="false" title="Ескерткіш пен аймақ мәліметтері, нәтиже және экспорт"><svg class="qa-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span class="qa-hl">Мәліметтер</span></button>
-      <button type="button" class="qa-hbtn" id="qaOpenSaved" data-panel="saved" aria-controls="qaPanelSaved" aria-expanded="false" title="Сақталған қорғау аймақтары"><svg class="qa-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="m9 13 2 2 4-4"/></svg><span class="qa-hl">Сақталған аймақтар</span><span class="qa-total" id="qaSavedCount">0</span></button>
+      <button type="button" class="qa-hbtn" id="qaOpenSaved" aria-controls="zonesGrid" aria-expanded="false" title="Сақталған қорғау аймақтары"><svg class="qa-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="m9 13 2 2 4-4"/></svg><span class="qa-hl">Сақталған аймақтар</span><span class="qa-total" id="qaSavedCount">0</span></button>
     </div>
   </header>
 
@@ -398,24 +399,10 @@ document.documentElement.classList.add('qa-full');
     </aside>
 
     <!-- ===== Сақталған аймақтар ===== -->
-    <aside class="qa-drawer qa-glass" id="qaPanelSaved" role="dialog" aria-labelledby="qaPanelSavedT" hidden>
-      <header class="qa-dh"><h2 id="qaPanelSavedT"><svg class="qa-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="m9 13 2 2 4-4"/></svg>Сақталған аймақтар</h2><button type="button" class="qa-ib" data-close aria-label="Жабу" title="Жабу"><svg class="qa-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></header>
-      <div class="qa-db">
-        <div class="qa-sfilter">
-          <label class="qa-search"><svg class="qa-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><input type="search" id="qaSavedQ" placeholder="Іздеу: атауы, аудан…" aria-label="Сақталған аймақтардан іздеу" autocomplete="off"></label>
-          <select id="qaSavedSort" aria-label="Сұрыптау" title="Сұрыптау">
-            <option value="doc">Аудан, атауы</option>
-            <option value="date">Соңғы өзгерген</option>
-            <option value="name">Атауы (А–Я)</option>
-          </select>
-        </div>
-        <div class="qa-selbar">
-          <label class="qa-check"><input type="checkbox" id="qaSelAll" aria-label="Барлығын таңдау"> Барлығын таңдау</label>
-          <span id="qaSelInfo"></span>
-        </div>
-        <div class="qa-slist" id="qaSaved"><div class="qa-empty">Жүктелуде…</div></div>
-      </div>
-      <footer class="qa-df">
+    <!-- Тізімнің өзі — толық экрандағы кесте (js/grid.js, qorgau/app.js); мұндағы бөліктер сол кестеге көшіріледі -->
+    <div id="qaPanelSaved" hidden>
+      <span id="qaSelInfo"></span>
+      <footer class="qa-df" id="qaSavedFoot">
         <button type="button" class="btn btn--ghost btn--sm" id="qaSavedImport" title="GeoJSON не ZIP файлынан қорғау аймақтарын тізімге қосу — файлдағы барлық ескерткіш">GeoJSON импорттау</button>
         <button type="button" class="btn btn--ghost btn--sm" id="qaSyncMarks" title="Аймақтар мен ескерткіш белгілерінің ортақ мәліметтерін (атауы, мерзімі, облыс, аудан, орналасқан жері, түрі) екі жаққа синхрондау; белгісі жоқ аймаққа белгі жасалады">Белгілермен синхрондау</button>
         <button type="button" class="btn btn--steppe btn--sm" id="qaCombGeo" disabled title="Таңдалғандар: бір GeoJSON және QGIS стилі (.qml) — ZIP">GeoJSON + QML</button>
@@ -431,14 +418,14 @@ document.documentElement.classList.add('qa-full');
             </div>
             <div class="qa-f"><label for="qaDecree">Қаулы деректемесі (беттің оң жақ шетінде)</label>
               <textarea id="qaDecree" rows="3"></textarea>
-              <p class="qa-hint">Соңына «N-қосымша» өзі қосылады. Қосымшалар аудан мен атау ретімен нөмірленеді: тақ — мәтін беті, жұп — сызба беті. <button type="button" class="lnk" id="qaDecreeReset" style="font-size:12px">Бастапқы мәтінді қайтару</button></p></div>
+              <p class="qa-hint">Соңына «N-қосымша» өзі қосылады. Қосымшалар мемлекеттік тізімнің ретімен (аудан, ішінде археология — соңында, атауы) нөмірленеді: тақ — мәтін беті, жұп — сызба беті. <button type="button" class="lnk" id="qaDecreeReset" style="font-size:12px">Бастапқы мәтінді қайтару</button></p></div>
             <label class="qa-check mura-doclang">Құжат тілі <select id="qaCombLang" data-doclang title="Құжаттың тілі интерфейс тілінен тәуелсіз"><option value="kk">Қазақша</option><option value="ru">Русский</option></select></label>
             <label class="qa-check"><input type="checkbox" id="qaCombCoords"> Әр ескерткішке координаттар кестесін қосу</label>
           </div>
         </details>
         <span class="qa-cinfo" id="qaCombInfo" role="status"></span>
       </footer>
-    </aside>
+    </div>
 
     <!-- ===== Шекара нүктелері ===== -->
     <aside class="qa-drawer qa-glass" id="qaPanelPts" role="dialog" aria-labelledby="qaPtsTitle" hidden>
