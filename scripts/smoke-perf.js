@@ -54,10 +54,10 @@ async function run(win) {
     out.toZoom12again = await step([48.5, 58], 12) + ' → ' + dom();
     out.toZoom12b = await step([48.6, 58.1], 12) + ' → ' + dom();
     out.toZoom6 = await step([48.6, 58.2], 6) + ' → ' + dom();
-    let s = performance.now(); M.openPanel(); await frame(); out.openPanel = Math.round(performance.now() - s) + ' ms, cards ' + document.querySelectorAll('#mkList .mk-card').length;
-    const q = document.getElementById('mkQ');
+    let s = performance.now(); M.setTab('marks'); await frame(); out.openGrid = Math.round(performance.now() - s) + ' ms, rows in DOM ' + document.querySelectorAll('#marksGrid .mg-row').length;
+    const q = document.querySelector('#marksGrid .mg-search input');
     s = performance.now(); for (const ch of 'Қабантау-V') { q.value += ch; q.dispatchEvent(new Event('input')); } await wait(250); await frame();
-    out.search = Math.round(performance.now() - s) + ' ms (incl. debounce), info ' + document.getElementById('mkInfo').textContent;
+    out.search = Math.round(performance.now() - s) + ' ms (incl. debounce), info ' + document.querySelector('#marksGrid .mg-info').textContent;
     q.value = ''; q.dispatchEvent(new Event('input')); await wait(250);
     s = performance.now(); const m = M.items[5]; await M.api('save', { data: JSON.stringify({ ...m, name: m.name + ' (өзг.)' }) }); await frame();
     out.saveOne = Math.round(performance.now() - s) + ' ms';

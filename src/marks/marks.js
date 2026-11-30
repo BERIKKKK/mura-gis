@@ -6,7 +6,8 @@
      • белгілер панелі мен «Мәліметтер» / «Сақталған аймақтар» / «Нүктелер» панельдері бірін-бірі жабады.
    Интерфейс бөліктері — marks/marks-dom.js, экспорт — marks/export.js, сұрыптау — marks/sort.js. */
 import { parseOne, genitive } from '../qorgau/app.js';
-import { sortMarks, arabizeRoman, compareText, compareNames, matchesText } from './sort.js';
+import { sortMarks, arabizeRoman, compareText, compareNames, matchesText, compareDistricts, typeGroup, cityOf, districtOf, districtLabels } from './sort.js';
+import { createGrid } from '../js/grid.js';
 import { parseGeoFile, parseGeojsonPoints, isMuraMarks } from './geofiles.js';
 import { culledLayer, progressiveList } from './culled.js';
 import { bindPeriodSync } from './periods.js';
@@ -130,9 +131,9 @@ function makeDot(m0, renderer) {
 }
 const marksView = culledLayer(map, { limit: 500, sig: markSig, pin: makePin, dot: makeDot });
 const layer = marksView.layer;
-/** Сүзгі өрістері (панельдегі тізім мен — «Картада тек сүзгідегілер» қосулы болса — картаға ортақ). */
-const FILTER_IDS = ['mkQ', 'mkFCat', 'mkFOblast', 'mkFDistrict', 'mkFType', 'mkFStatus'];
-const filterActive = () => FILTER_IDS.some(id => $(id).value.trim());
+/** Ескерткіштер кестесі (төменде жасалады): іздеуі мен баған сүзгілері — тізім мен («Картада тек сүзгідегілер» қосулы болса) картаға ортақ. */
+let grid = null;
+const filterActive = () => !!grid && grid.active();
 /** Сүзгіге сай келмесе де картада көрсетілетіндер: жаңа не өңделген белгі, «Картадан көрсету» басылғаны.
     Сүзгі өзгергенде тазартылады. */
 const keepShown = new Set();
@@ -520,7 +521,7 @@ $('mkFromCoord')?.addEventListener('click', () => {
   map.panTo([r.lat, r.lon]);
 });
 
-/* ======================= Белгілер панелі ======================= */
+/* ======================= Белгілер панелі (Импортталғандар, Өзге нысандар) ======================= */
 let open = false;
 const cssNum = k => parseFloat(getComputedStyle(app).getPropertyValue(k)) || 0;
 function applyRight() {
@@ -545,16 +546,16 @@ function closePanel() {
   paintTabBtns();
   globalThis.QAUI?.measure?.();
 }
-// «Ескерткіштер» / «Өзге нысандар»: сол қойынды ашық болса — панель жабылады, әйтпесе панель сол қойындымен ашылады
-listBtn.addEventListener('click', () => (open && tab === 'marks' ? closePanel() : setTab('marks')));
+// «Ескерткіштер» — толық экрандағы кесте (ашық болса — картаға оралады); «Өзге нысандар» — панель
+listBtn.addEventListener('click', () => (grid.isOpen ? grid.close() : setTab('marks')));
 $('plListBtn').addEventListener('click', () => (open && tab === 'places' ? closePanel() : setTab('places')));
-/** Құралдар жолағындағы батырмалардың күйі: қай қойынды ашық. */
+/** Құралдар жолағындағы батырмалардың күйі: не ашық. */
 function paintTabBtns() {
-  listBtn.setAttribute('aria-expanded', open && tab !== 'places' ? 'true' : 'false');
+  listBtn.setAttribute('aria-expanded', grid?.isOpen ? 'true' : 'false');
   $('plListBtn').setAttribute('aria-expanded', open && tab === 'places' ? 'true' : 'false');
 }
 panelEl.addEventListener('click', e => { if (e.target.closest('[data-mkclose]')) closePanel(); });
-app.addEventListener('qa:panel', e => { if (e.detail && e.detail.name) closePanel(); });
+app.addEventListener('qa:panel', e => { if (e.detail && e.detail.name) { closePanel(); grid.close(); } });
 new ResizeObserver(() => requestAnimationFrame(applyRight)).observe($('qaStage'));
 new ResizeObserver(() => requestAnimationFrame(applyRight)).observe(panelEl);
 document.addEventListener('keydown', e => {
@@ -564,36 +565,117 @@ document.addEventListener('keydown', e => {
   if (marking) setMarking(false);
 });
 
-// Сүзгілер
-const fillSel = (id, list) => { $(id).insertAdjacentHTML('beforeend', list.map(x => '<option value="' + esc(x.v) + '">' + esc(x.label) + '</option>').join('')); };
-fillSel('mkFType', TYPES);
-fillSel('mkFStatus', STATUSES);
-fillSel('mkFCat', CATEGORIES.slice().sort((a, b) => a.order - b.order).map(c => ({ v: c.v || '—', label: c.label })));
-/** Іздеу өрісі: әр әріпте емес, теру тоқтағанда (мыңдаған белгіде тізім әр басуда қайта салынбайды). */
-const debounce = (fn, ms) => { let t = 0; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; };
-/** Сүзгі өзгерді: тізім мен (қосулы болса) картадағы белгілер жаңарады. */
-const onFilter = () => { keepShown.clear(); render(true); };
-for (const id of FILTER_IDS) $(id).addEventListener(id === 'mkQ' ? 'input' : 'change', id === 'mkQ' ? debounce(onFilter, 180) : onFilter);
 $('mkMapF').checked = store.get('mk-map-filter') !== '0';
 $('mkMapF').addEventListener('change', () => { store.set('mk-map-filter', $('mkMapF').checked ? '1' : '0'); onFilter(); });
-$('mkFReset').addEventListener('click', () => { for (const id of FILTER_IDS) $(id).value = ''; onFilter(); });
 $('mkShow').addEventListener('change', paintLayerVisibility);
 $('mkLabels').addEventListener('change', () => { store.set('mk-labels', $('mkLabels').checked ? '1' : '0'); marksView.rebuild(); });
 $('mkLabels').checked = store.get('mk-labels') === '1';
 
+/* ======================= Ескерткіштер тізімі — ортақ кесте (js/grid.js) ======================= */
+const sh = (n, r) => (REG && n ? REG.show(n, r) : n || '');
+const fmtDate = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString(tx('kk-KZ', 'ru-RU'), { day: '2-digit', month: '2-digit', year: 'numeric' }); };
+/** Бөлімнің атауы: аудан; қала аудандары біріктірілсе — қала, бөлек болса — «Қала · аудан». */
+const districtGroup = (oblast, district) => districtLabels(oblast, district, grid.merged, sh).group || tx('Ауданы көрсетілмеген', 'Район не указан');
+/** «Аудан / қала» бағаны: біріктірілсе — «Қала · аудан» (нақты ауданы да көрінеді), әйтпесе — аудан. */
+const districtText = (oblast, district) => districtLabels(oblast, district, grid.merged, sh).text;
+let rankOf = new Map();                       // id → мемлекеттік тізім ретіндегі № (жобадағы)
+let multiOb = false, multiC = false;
+grid = createGrid({
+  id: 'marks',
+  service: 'marks',
+  title: tx('Ескерткіштер', 'Памятники'),
+  icon: ic(MM.IC.list),
+  unit: tx('ескерткіш', 'памятн.'),
+  placeholder: tx('Іздеу: атауы, мерзімі, жері, ауданы…', 'Поиск: наименование, датировка, место, район…'),
+  defaultLabel: tx('Мемлекеттік тізім реті', 'Порядок Государственного списка'),
+  rowId: m => m.id,
+  search: m => [m.name, m.name_ru, m.period, m.period_ru, m.place, m.place_ru, m.district, m.oblast].filter(Boolean).join(' '),
+  matches: matchesText,
+  selection: selected,
+  onSelect: () => paintSel(),
+  rowClass: m => (m.status === 'excluded' ? 'is-excl' : ''),
+  // Мемлекеттік тізімдегідей бөлімдер: (санат ·) (облыс ·) аудан не қала (қала аудандары біріктірілсе — қаланың өзі)
+  group: m => {
+    const d = districtGroup(m.oblast, m.district), ob = multiOb ? sh(m.oblast) || tx('облысы көрсетілмеген', 'область не указана') : '';
+    return [multiC ? categoryOf(m.category).label : '', ob !== d ? ob : '', d].filter(Boolean).join(' · ');
+  },
+  // Қала аудандарын біріктіру / бөлек көрсету (ауыстырғыш — кестенің жолағында, тек қала аудандары болса)
+  merge: { has: m => !!cityOf(m.oblast, m.district), onChange: () => { setGridRows(); onFilter(); } },
+  columns: [
+    { key: 'no', label: '№', title: tx('Мемлекеттік тізім ретіндегі нөмірі (жобадағы)', 'Номер по порядку Государственного списка (в проекте)'), width: 54, min: 40, align: 'right',
+      text: m => String(rankOf.get(m.id) || ''), sort: m => rankOf.get(m.id) || 0 },
+    { key: 'name', label: tx('Атауы', 'Наименование'), width: 300, min: 120, filter: 'text',
+      text: m => m.name || '', html: m => '<span class="mg-sym" title="' + esc(categoryOf(m.category).label) + '">' + symbolSvg(m.type, m.category, 14) + '</span><span class="mg-t">' + esc(m.name || '') + '</span>',
+      cmp: compareNames },
+    { key: 'period', label: tx('Мерзімі', 'Датировка'), width: 150, filter: 'text', text: m => m.period || '', cmp: compareText },
+    { key: 'type', label: tx('Түрі', 'Вид'), width: 150, filter: 'select', text: m => typeOf(m.type).short, fval: m => m.type,
+      flabel: v => typeOf(v).short, fcmp: (a, b) => typeGroup(a) - typeGroup(b) || TYPES.findIndex(t => t.v === a) - TYPES.findIndex(t => t.v === b),
+      sort: m => typeGroup(m.type) * 10 + TYPES.findIndex(t => t.v === m.type), cmp: (a, b) => a - b },
+    { key: 'category', label: tx('Санаты', 'Категория'), width: 150, filter: 'select', text: m => categoryOf(m.category).label, fval: m => m.category || '—',
+      flabel: v => categoryOf(v === '—' ? '' : v).label, fcmp: (a, b) => categoryOf(a === '—' ? '' : a).order - categoryOf(b === '—' ? '' : b).order,
+      html: m => { const c = categoryOf(m.category); return '<i class="mg-dot" style="background:' + c.fill + ';border-color:' + c.outline + '"></i><span class="mg-t">' + esc(c.label) + '</span>'; },
+      sort: m => categoryOf(m.category).order, cmp: (a, b) => a - b },
+    { key: 'status', label: tx('Мәртебесі', 'Статус'), width: 170, filter: 'select', text: m => statusOf(m.status).short, fval: m => m.status,
+      flabel: v => statusOf(v).short, fcmp: (a, b) => STATUSES.findIndex(s => s.v === a) - STATUSES.findIndex(s => s.v === b),
+      html: m => '<span class="mk-st mk-st--' + esc(m.status) + '">' + esc(statusOf(m.status).short) + '</span>' },
+    { key: 'oblast', label: tx('Облыс', 'Область'), width: 150, filter: 'select', text: m => sh(m.oblast), fval: m => m.oblast || '', flabel: v => sh(v), fcmp: compareText, cmp: compareText },
+    { key: 'district', label: tx('Аудан / қала', 'Район / город'), width: 160, filter: 'select', text: m => districtText(m.oblast, m.district), fval: m => districtOf(m.oblast, m.district, grid.merged),
+      flabel: v => sh(v), fcmp: (a, b) => { const ob = v => items.find(m => districtOf(m.oblast, m.district, grid.merged) === v)?.oblast || ''; const oa = ob(a), oc = ob(b); return compareText(oa, oc) || compareDistricts(oa, a, b); },
+      // аудандар — мемлекеттік тізімдегі ретпен (облыс бойынша топталып)
+      sort: m => m.oblast + '\u0001' + districtOf(m.oblast, m.district, grid.merged), cmp: (a, b) => { const [oa, da] = a.split('\u0001'), [ob, db] = b.split('\u0001'); return compareText(oa, ob) || compareDistricts(oa, da, db); } },
+    { key: 'place', label: tx('Орналасқан жері', 'Местонахождение'), width: 260, filter: 'text', text: m => m.place || '', cmp: compareText },
+    { key: 'coords', label: tx('Координаттары', 'Координаты'), width: 210, cls: 'is-mono', text: m => coordLines(m).join(', '), sort: m => -m.lat },
+    { key: 'updated', label: tx('Өзгертілді', 'Изменено'), width: 100, text: m => fmtDate(m.updated_at), sort: m => String(m.updated_at || '') },
+  ],
+  actions: [
+    { id: 'go', label: tx('Картада', 'На карте'), title: tx('Картаға ауысып, ескерткішті көрсету', 'Перейти к карте и показать памятник'), map: true, primary: true },
+    { id: 'edit', label: tx('Өңдеу', 'Изменить'), title: tx('Картаға ауысып, ескерткіштің мәліметтерін өңдеу', 'Перейти к карте и изменить сведения о памятнике'), map: true },
+    { id: 'zone', label: tx('Қорғау аймағы', 'Охранная зона'), title: tx('Картаға ауысып, осы ескерткіштің қорғау аймағын белгілеу: мәліметтері белгіден алынады', 'Перейти к карте и обозначить охранную зону памятника: сведения берутся из метки'), map: true },
+    { id: 'plan', label: tx('Жоспар', 'План'), title: tx('Ескерткіштің жоспарын ашу', 'Открыть план памятника'), map: true, show: () => !!globalThis.MuraPlan },
+    { id: 'del', label: tx('Өшіру', 'Удалить'), danger: true },
+  ],
+  onAction(act, v) {
+    const m = items.find(x => x.id === v.id);     // идентификатор бойынша — түпнұсқа жазба
+    if (!m) return;
+    if (act === 'go') flyTo(m);
+    else if (act === 'edit') { flyTo(m); openDialog(m); }
+    else if (act === 'zone') { flyTo(m); globalThis.MuraZone?.startFromMark(m); }
+    else if (act === 'plan') globalThis.MuraPlan?.openForMark(m);
+    else if (act === 'del') removeMark(m);
+  },
+  onContext(v, ev) { const m = items.find(x => x.id === v.id); if (m) globalThis.MuraCtx?.forMark(m, ev); },
+  onView: () => onFilter(),
+  onOpen() { closePanel(); globalThis.QAUI?.closePanel?.(); globalThis.QAUI?.closePop?.(); globalThis.__zonesGrid?.close(); paintTabBtns(); paintExport(); },
+  onClose: () => paintTabBtns(),
+  empty: () => tx('Әзірге белгі жоқ. Құралдар жолағындағы «Белгі қою» батырмасын басып, картадан ескерткіштің орнын белгілеңіз.', 'Пока нет меток. Нажмите «Поставить метку» на панели инструментов и отметьте памятник на карте.'),
+});
+globalThis.__marksGrid = grid;
+// Панельдегі баптаулар кестеге көшіріледі: картадағы көрініс, таңдалғандар — құралдар жолағына; экспорт — төменгі жолаққа
+grid.tools.append($('mkMapOpts'), $('mkSelBar'));
+$('mkLegend').classList.add('mg-legend');
+{
+  const imp = document.createElement('button');
+  imp.type = 'button'; imp.className = 'btn btn--ghost btn--sm'; imp.id = 'mkGridImp';
+  imp.title = tx('KML, KMZ, GPX файлдарынан импортталған, әлі сәйкестендірілмеген нүктелер', 'Импортированные из KML, KMZ, GPX и ещё не сопоставленные точки');
+  imp.addEventListener('click', () => { grid.close(); setTab('imp'); });
+  const sp = document.createElement('span'); sp.className = 'qa-grow';
+  grid.foot.append($('mkGeo'), $('mkDocx'), $('mkPdf'), imp, sp, $('mkBusy'), $('mkLegend'), $('mkExp'));
+}
+/** Сүзгі өзгерді: картадағы белгілер (қосулы болса) мен экспорт жаңарады. */
+function onFilter() { keepShown.clear(); drawMarkers(); paintExport(); }
+
+/** Кестенің жолдары: items құжат ретімен (мемлекеттік тізім реті, marks/sort.js). */
+function setGridRows() {
+  sorted = sortMarks(items.map(view), { mergeCities: grid.merged });
+  rankOf = new Map(sorted.map((m, i) => [m.id, i + 1]));
+  multiOb = new Set(sorted.map(m => m.oblast || '')).size > 1;
+  multiC = new Set(sorted.map(m => categoryOf(m.category).v)).size > 1;
+  grid.setRows(sorted);
+}
+/** Сүзгіден өткен белгілер (кестедегі ретпен). */
 function filtered() {
-  const fo = $('mkFOblast').value, fc = $('mkFCat').value;
-  const q = $('mkQ').value.trim().toLocaleLowerCase('kk'), fd = $('mkFDistrict').value, ft = $('mkFType').value, fs = $('mkFStatus').value;
-  if (!sorted) sorted = sortMarks(items.map(view));
-  return sorted.filter(m => {
-    if (fc && (m.category || '—') !== fc) return false;
-    if (fo && (m.oblast || '') !== fo) return false;
-    if (fd && (fd === '—' ? m.district : m.district !== fd)) return false;
-    if (ft && m.type !== ft) return false;
-    if (fs && m.status !== fs) return false;
-    if (q && !matchesText([m.name, m.name_ru, m.period, m.period_ru, m.place, m.place_ru, m.district].filter(Boolean).join(' '), q)) return false;
-    return true;
-  });
+  if (!sorted) setGridRows();
+  return grid.view();
 }
 
 let titleAuto = true;
@@ -612,86 +694,33 @@ $('mkTitleAuto').addEventListener('click', () => { titleAuto = true; paintTitle(
 // Құжат тілі ауысса — тізім атауы сол тілде қайта құрастырылады
 document.addEventListener('mura:doclang', () => { titleAuto = true; paintTitle(filtered()); });
 
-const paintMarkList = progressiveList($('mkList'));
-/** changed — items өзгерді (картадағы белгілер жаңарады); сүзгі өзгергенде тек панель тізімі қайта салынады. */
+/** Экспорт батырмалары мен тізім атауы — сүзгіден өткендер бойынша (кесте ашық болғанда ғана). */
+function paintExport() {
+  if (!grid.isOpen) return;
+  const list = filtered();
+  for (const id of ['mkGeo', 'mkDocx', 'mkPdf']) $(id).disabled = !list.length;
+  $('mkGridImp').textContent = tx('Импортталғандар', 'Импортированные') + ' (' + imports.length + ')';
+  $('mkGridImp').hidden = !imports.length;
+  paintTitle(list);
+  paintSel(list);
+}
+/** changed — items өзгерді (кесте мен картадағы белгілер жаңарады). */
 function render(changed) {
   $('mkTabN').textContent = items.length;
-  // Облыс сүзгісі (бірден көп облыс болса ғана көрінеді) және аудан сүзгісі — бар белгілердің мәндері
-  const os = $('mkFOblast'), oc = os.value;
-  const obs = [...new Set(items.map(m => m.oblast).filter(Boolean))].sort(compareText);
-  os.innerHTML = '<option value="">Барлық облыс</option>' + obs.map(o => '<option value="' + esc(o) + '"' + (o === oc ? ' selected' : '') + '>' + esc(REG ? REG.show(o) : o) + '</option>').join('');
-  if (![...os.options].some(o => o.value === oc)) os.value = '';
-  os.hidden = obs.length < 2 && !os.value;
-  $('mkFilters').classList.toggle('has-ob', !os.hidden);
-  const sel = $('mkFDistrict'), cur = sel.value, inOb = items.filter(m => !os.value || m.oblast === os.value);
-  const ds = [...new Set(inOb.map(m => m.district).filter(Boolean))].sort(compareText);
-  const hasNone = inOb.some(m => !m.district);
-  sel.innerHTML = '<option value="">Барлық аудан</option>' + ds.map(d => '<option value="' + esc(d) + '"' + (d === cur ? ' selected' : '') + '>' + esc(REG ? REG.show(d, os.value) : d) + '</option>').join('') +
-    (hasNone ? '<option value="—"' + (cur === '—' ? ' selected' : '') + '>Ауданы көрсетілмеген</option>' : '');
-  if (![...sel.options].some(o => o.value === cur)) sel.value = '';
-  // Белгілер облыс/аудан тізімі жаңарғаннан кейін салынады (жоғалған аудан мәні сүзгіден алынып тасталған)
-  if (changed) drawMarkers();
-  $('mkFReset').hidden = !filterActive();
-  if (!open) return;
-  const list = filtered();
+  if (changed || !sorted) setGridRows();
   for (const id of [...selected]) if (!items.some(m => m.id === id)) selected.delete(id);
-  paintSel(list);
-  $('mkInfo').textContent = (list.length === items.length ? items.length : list.length + ' / ' + items.length) + tx(' белгі', ' меток');
-  for (const id of ['mkGeo', 'mkDocx', 'mkPdf']) $(id).disabled = !list.length;
-  paintTitle(list);
-  const box = $('mkList');
-  if (!items.length) { box.innerHTML = '<div class="qa-empty">Әзірге белгі жоқ. Құралдар жолағындағы «Белгі қою» батырмасын басып, картадан ескерткіштің орнын белгілеңіз.</div>'; return; }
-  if (!list.length) { box.innerHTML = '<div class="qa-empty">Сүзгіге сай белгі табылмады.</div>'; return; }
-  // Карточкалар бөлшектеп салынады (progressiveList): мыңдаған карточка бірден DOM-ға қосылмайды
-  // (генератор: карточканың HTML-і тек көрсетілерде ғана құрастырылады)
-  const multiOb = new Set(list.map(m => m.oblast || '')).size > 1;
-  const multiC = new Set(list.map(m => categoryOf(m.category).v)).size > 1;
-  let lastD = null, lastC = null;
-  paintMarkList((function* () { for (const m of list) {
-    let html = '';
-    const c = categoryOf(m.category);
-    if (multiC && c.v !== lastC) { html += '<div class="mk-chead"><i style="background:' + c.fill + ';border-color:' + c.outline + '"></i>' + esc(c.label) + '</div>'; lastC = c.v; lastD = null; }
-    const sh = (n, r) => (REG ? REG.show(n, r) : n);
-    const d = (multiOb && m.oblast ? sh(m.oblast) + ' · ' : '') + (m.district ? sh(m.district, m.oblast) : (multiOb ? tx('ауданы көрсетілмеген', 'район не указан') : tx('Ауданы көрсетілмеген', 'Район не указан')));
-    if (d !== lastD) { html += '<div class="mk-dhead">' + esc(d) + '</div>'; lastD = d; }
-    html += '<div class="qa-sc mk-card' + (selected.has(m.id) ? ' is-sel' : '') + '" data-id="' + esc(m.id) + '">' +
-      '<input type="checkbox" data-sel' + (selected.has(m.id) ? ' checked' : '') + ' aria-label="' + esc(m.name) + tx(' — таңдау', ' — выбрать') + '">' +
-      '<span class="mk-sym' + (m.status === 'excluded' ? ' is-excl' : '') + '" title="' + esc(categoryOf(m.category).label) + '">' + symbolSvg(m.type, m.category, 22) + '</span>' +
-      '<div class="qa-sc-main"><button type="button" class="qa-sc-title" data-act="go" title="Картадан көрсету">' + esc(nameCell(m)) + '</button>' +
-      '<div class="qa-sc-meta">' + esc(typeOf(m.type).label) + (categoryOf(m.category).adj ? ' · ' + esc(categoryOf(m.category).adj) : '') +
-        ' · <span class="mk-st mk-st--' + esc(m.status) + '">' + esc(statusOf(m.status).short) + '</span></div>' +
-      (m.place ? '<p class="qa-sc-desc">' + esc(m.place) + '</p>' : '') +
-      '<div class="qa-sc-meta mk-cc">' + esc(coordLines(m).join(', ')) + '</div>' +
-      '<div class="qa-sc-act"><button type="button" class="lnk" data-act="edit">Өңдеу</button><button type="button" class="lnk" data-act="go">Картадан көрсету</button>' +
-      '<button type="button" class="lnk" data-act="zone" title="Осы ескерткіштің қорғау аймағын белгілеу: мәліметтері белгіден алынады">Қорғау аймағы</button>' +
-      '<button type="button" class="lnk lnk--danger" data-act="del">Өшіру</button></div></div></div>';
-    yield html;
-  } })(), list.length);
+  if (changed) drawMarkers();
+  paintExport();
 }
 /* ---------- Таңдау және топпен өшіру ---------- */
 function paintSel(list = filtered()) {
   const vis = list.filter(m => selected.has(m.id)).length, n = selected.size;
-  const all = $('mkSelAll');
-  all.checked = list.length > 0 && vis === list.length;
-  all.indeterminate = vis > 0 && vis < list.length;
-  all.disabled = !list.length;
-  $('mkSelBar').hidden = !items.length;
-  $('mkSelInfo').textContent = n ? 'Таңдалды: ' + n + (vis < n ? ' (сүзгіден тыс ' + (n - vis) + ')' : '') : '';
+  $('mkSelBar').hidden = !n;
+  $('mkSelInfo').textContent = n ? tx('Таңдалды: ', 'Выбрано: ') + n + (vis < n ? tx(' (сүзгіден тыс ' + (n - vis) + ')', ' (вне фильтра ' + (n - vis) + ')') : '') : '';
   const del = $('mkSelDel');
   del.hidden = !n;
-  del.textContent = 'Таңдалғандарды өшіру (' + n + ')';
+  del.textContent = tx('Таңдалғандарды өшіру', 'Удалить выбранные') + ' (' + n + ')';
 }
-$('mkList').addEventListener('change', e => {
-  const c = e.target.closest('[data-sel]'), card = e.target.closest('[data-id]');
-  if (!c || !card) return;
-  if (c.checked) selected.add(card.dataset.id); else selected.delete(card.dataset.id);
-  card.classList.toggle('is-sel', c.checked);
-  paintSel();
-});
-$('mkSelAll').addEventListener('change', e => {
-  for (const m of filtered()) { if (e.target.checked) selected.add(m.id); else selected.delete(m.id); }   // сүзгі бар болса — тек көрінетіндері
-  render();
-});
 $('mkSelDel').addEventListener('click', async () => {
   const ids = [...selected].filter(id => items.some(m => m.id === id));
   if (!ids.length) return;
@@ -701,19 +730,9 @@ $('mkSelDel').addEventListener('click', async () => {
     const j = await api('delete', { id: ids.join(',') });
     ids.forEach(id => selected.delete(id));
     render();
+    grid.refresh();
     toast(tx((j.removed ?? ids.length) + ' белгі өшірілді.', 'Удалено меток: ' + (j.removed ?? ids.length) + '.'));
   } catch (err) { toast(err.message, true); }
-});
-
-$('mkList').addEventListener('click', e => {
-  const b = e.target.closest('[data-act]'), card = e.target.closest('[data-id]');
-  if (!b || !card) return;
-  const m = items.find(x => x.id === card.dataset.id);
-  if (!m) return;
-  if (b.dataset.act === 'go') flyTo(m);
-  else if (b.dataset.act === 'edit') openDialog(m);
-  else if (b.dataset.act === 'del') removeMark(m);
-  else if (b.dataset.act === 'zone') globalThis.MuraZone?.startFromMark(m);
 });
 
 /* ======================= Экспорт ======================= */
@@ -835,6 +854,9 @@ async function importAsPlaces(file, pts) {
 /* ---------- Қойындылар: Ескерткіштер | Импортталғандар; «Өзге нысандар» — сол панель, бірақ қойындысыз (өз батырмасынан) ---------- */
 function setTab(t) {
   tab = t === 'imp' || t === 'places' ? t : 'marks';
+  // Ескерткіштер тізімі — толық экрандағы кесте
+  if (tab === 'marks') { grid.open(); return; }
+  grid.close();
   if (!open) openPanel();
   $('mkTabMarks').hidden = tab !== 'marks';
   $('mkTabPlaces').hidden = tab !== 'places';
@@ -845,7 +867,6 @@ function setTab(t) {
   $('mkPanelIc').innerHTML = MM.icon(tab === 'places' ? MM.IC.place : MM.IC.flag);
   $('mkTabImpB').setAttribute('aria-selected', tab === 'imp' ? 'true' : 'false');
   paintTabBtns();
-  for (const id of ['mkGeo', 'mkDocx', 'mkPdf']) $(id).hidden = tab !== 'marks';
   $('plGeo').hidden = tab !== 'places';
   if (tab === 'places') globalThis.__places?.render();
   $('mkIDelAll').hidden = tab !== 'imp' || !imports.length;
@@ -902,6 +923,8 @@ function paintImpVisibility() {
 }
 $('mkImpShow').addEventListener('change', paintImpVisibility);
 $('mkImpLabels').addEventListener('change', () => impView.rebuild());
+/** Іздеу өрісі: әр әріпте емес, теру тоқтағанда. */
+const debounce = (fn, ms) => { let t = 0; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; };
 for (const id of ['mkIQ', 'mkIFile']) $(id).addEventListener(id === 'mkIQ' ? 'input' : 'change', id === 'mkIQ' ? debounce(() => renderImports(), 180) : () => renderImports());
 
 /** Сәйкестендіру: импортталған нүкте — жаңа белгі терезесі (атауы, сипаттамасы, координатасы алдын ала толтырылған);
@@ -932,6 +955,7 @@ const paintImpList = progressiveList($('mkImpList'));
 function renderImports(changed) {
   $('mkTabI').textContent = imports.length;
   $('mkTabImpB').classList.toggle('has-new', imports.length > 0);
+  paintExport();
   if (changed) drawImports();
   const fs = $('mkIFile'), cur = fs.value, files = [...new Set(imports.map(x => x.file).filter(Boolean))].sort(compareText);
   fs.innerHTML = '<option value="">Барлық файл</option>' + files.map(f => '<option' + (f === cur ? ' selected' : '') + '>' + esc(f) + '</option>').join('');

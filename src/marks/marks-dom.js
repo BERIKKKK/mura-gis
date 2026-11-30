@@ -74,33 +74,24 @@
       '<button type="button" role="tab" id="mkTabMarksB" data-mktab="marks" aria-selected="true">Ескерткіштер <span class="mk-tabn" id="mkTabN">0</span></button>' +
       '<button type="button" role="tab" id="mkTabImpB" data-mktab="imp" aria-selected="false" title="KML, KMZ, GPX файлдарынан импортталған, әлі сәйкестендірілмеген нүктелер">Импортталғандар <span class="mk-tabn" id="mkTabI">0</span></button>' +
     '</div>' +
+    // Ескерткіштер тізімі — толық экрандағы кесте (js/grid.js, marks/marks.js); мұндағы бөліктер кестенің құралдар жолағы мен
+    // төменгі жолағына көшіріледі (id-лері мен оқиғалары сақталады)
     '<div class="qa-db" id="mkTabMarks">' +
-      '<div class="qa-sfilter"><label class="qa-search">' + ic(IC.search, 16) + '<input type="search" id="mkQ" placeholder="Іздеу: атауы, жері…" aria-label="Белгілерден іздеу" autocomplete="off"></label></div>' +
       '<div class="mk-legend" id="mkLegend" aria-label="Белгі түстері — санаты бойынша"></div>' +
-      '<div class="mk-filters" id="mkFilters">' +
-        '<select id="mkFCat" aria-label="Санаты бойынша сүзу"><option value="">Барлық санат</option></select>' +
-        '<select id="mkFOblast" aria-label="Облыс бойынша сүзу" hidden><option value="">Барлық облыс</option></select>' +
-        '<select id="mkFDistrict" aria-label="Аудан бойынша сүзу"><option value="">Барлық аудан</option></select>' +
-        '<select id="mkFType" aria-label="Түрі бойынша сүзу"><option value="">Барлық түрі</option></select>' +
-        '<select id="mkFStatus" aria-label="Мәртебесі бойынша сүзу"><option value="">Барлық мәртебе</option></select>' +
-      '</div>' +
-      '<div class="qa-selbar"><label class="qa-check"><input type="checkbox" id="mkShow" checked> Картада көрсету</label>' +
+      '<div class="qa-selbar mk-mapopts" id="mkMapOpts"><label class="qa-check"><input type="checkbox" id="mkShow" checked> Картада көрсету</label>' +
         '<label class="qa-check"><input type="checkbox" id="mkLabels"> Атаулары</label>' +
-        '<label class="qa-check" title="Сүзгі қойылса, картада тек соған сай ескерткіштер көрінеді"><input type="checkbox" id="mkMapF" checked> Картада тек сүзгідегілер</label>' +
-        '<button type="button" class="lnk" id="mkFReset" hidden>Сүзгіні тазарту</button><span id="mkInfo"></span></div>' +
-      '<div class="mk-selbar" id="mkSelBar"><label class="qa-check"><input type="checkbox" id="mkSelAll"> Барлығын таңдау</label>' +
-        '<span id="mkSelInfo"></span><button type="button" class="btn btn--sm mk-seldel" id="mkSelDel" hidden>Таңдалғандарды өшіру</button></div>' +
-      '<div class="qa-slist" id="mkList"><div class="qa-empty">Жүктелуде…</div></div>' +
-      '<section class="qa-sec mk-exp" aria-labelledby="mkExpT">' +
-        '<h3 id="mkExpT">Ескерткіштер тізімін экспорттау</h3>' +
+        '<label class="qa-check" title="Сүзгі қойылса, картада тек соған сай ескерткіштер көрінеді"><input type="checkbox" id="mkMapF" checked> Картада тек сүзгідегілер</label></div>' +
+      '<div class="mk-selbar" id="mkSelBar"><span id="mkSelInfo"></span><button type="button" class="btn btn--sm mk-seldel" id="mkSelDel" hidden>Таңдалғандарды өшіру</button></div>' +
+      '<details class="qa-sec mk-exp" id="mkExp">' +
+        '<summary id="mkExpT">' + tx('Экспорт баптаулары: құжат тілі, тізім атауы', 'Настройки экспорта: язык документа, название списка') + '</summary>' +
         // Құжат тілі интерфейс тілінен тәуелсіз: кесте қазақша не орысша шығады
         '<div class="qa-f">' + (window.MuraI18n ? window.MuraI18n.docLangSelect('mkDocLang') : '') + '</div>' +
         '<div class="qa-f"><label for="mkTitle">Тізім атауы</label><textarea id="mkTitle" rows="2" maxlength="400"></textarea>' +
-          '<p class="qa-hint">' + tx('Тізімге сүзгіден өткен белгілер кіреді. Әр санат (халықаралық, республикалық, жергілікті маңызы бар) — бөлек кесте; ішінде облыс, аудан, содан кейін атау бойынша сұрыпталады (рим цифрлары санмен салыстырылады: «Қабантау-ІV» → «Қабантау-V»). ',
-            'В список входят метки, прошедшие фильтр. Каждая категория (международного, республиканского, местного значения) — отдельная таблица; внутри сортировка по области, району, затем по наименованию (римские цифры сравниваются как числа: «Кабантау-IV» → «Кабантау-V»). ') +
+          '<p class="qa-hint">' + tx('Тізімге сүзгіден өткен белгілер кіреді. Әр санат (халықаралық, республикалық, жергілікті маңызы бар) — бөлек кесте; ішінде мемлекеттік тізімнің реті: облыс, аудан (облыс орталығы — бірінші), аудан ішінде алдымен сәулет, монументтік өнер, киелі нысандар, соңында археология, әр топта атауы бойынша (рим цифрлары санмен салыстырылады: «Қабантау-ІV» → «Қабантау-V»). ',
+            'В список входят метки, прошедшие фильтр. Каждая категория (международного, республиканского, местного значения) — отдельная таблица; внутри — порядок Государственного списка: область, район (областной центр — первым), в районе сначала архитектура, монументальное искусство, сакральные объекты, в конце археология, в каждой группе — по наименованию (римские цифры сравниваются как числа: «Кабантау-IV» → «Кабантау-V»). ') +
           '<button type="button" class="lnk" id="mkTitleAuto" style="font-size:12px">Атауды қайта құрастыру</button></p>' +
           '<p class="qa-hint mk-multi" id="mkTitleMulti" hidden></p></div>' +
-      '</section>' +
+      '</details>' +
     '</div>' +
     '<div class="qa-db" id="mkTabPlaces" hidden>' +
       '<p class="qa-hint mk-imphint">' + tx('Ескерткіш емес нысандар: елді мекен, қыстау, жайлау, күзеу, көктеу, тұрақ, құдық, бұлақ т.б. Қосу — «Белгі қою» → картаны басу → «Өзге нысандар».',

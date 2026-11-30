@@ -94,7 +94,7 @@
       mirrorZone();
     }
     // «Қорғау аймақтары» тізімі (сақталған аймақтар): сол zone.export әрекеттері, бірақ әдепкі қамту — барлық сақталғандар
-    var sfoot = document.querySelector('#qaPanelSaved .qa-df');
+    var sfoot = document.getElementById('qaSavedFoot');
     var sbox = $('muraPlSavedExp');
     if (sfoot && !sbox && list.length) {
       sbox = el('div', 'mura-pl-pt mura-pl-saved'); sbox.id = 'muraPlSavedExp';
