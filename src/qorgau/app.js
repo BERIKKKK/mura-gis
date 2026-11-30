@@ -372,6 +372,12 @@ export function computeZones(pts, dists, custom, method = zoneMethod) {
 
 /* ======================= Күй ======================= */
 const state = { pts: [], custom: null, add: false, loadedId: null, loadedName: '', markId: null };   // loadedId — ашық тұрған сақталған жазба, markId — байланысқан белгі
+// Байланысқан белгі өзгергенде хабарлау: «Жоспар» қабаты (plan/plan.js) сол ескерткіштің жоспарын көрсетеді
+{
+  let mk = null;
+  Object.defineProperty(state, 'markId', { enumerable: true, get: () => mk,
+    set: v => { if (v === mk) return; mk = v; document.getElementById('qaApp')?.dispatchEvent(new CustomEvent('qa:state')); } });
+}
 let R = null;
 let genTouched = false, genRuTouched = false;
 

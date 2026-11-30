@@ -61,6 +61,7 @@ const fileSafe = s => String(s || 'жоспар').replace(/[\\/:*?"<>|]+/g, '_')
 let objects = [], plans = [], features = [];
 let markId = store.get('pj-mark') || '';
 let selId = '';
+let dataVer = 0;            // деректер жаңарған сайын өседі — «Қорғау аймағындағы» жоспар қабаты қайта салынады
 async function api(op, data) {
   const fd = new FormData();
   for (const [k, v] of Object.entries(data || {})) fd.append(k, v);
@@ -70,6 +71,7 @@ async function api(op, data) {
   if (Array.isArray(j.objects)) objects = j.objects;
   if (Array.isArray(j.plans)) plans = j.plans;
   if (Array.isArray(j.features)) features = j.features;
+  dataVer++;
   render();
   return j;
 }
@@ -101,34 +103,7 @@ document.body.insertAdjacentHTML('beforeend', '<svg width="0" height="0" style="
 function drawLayer() {
   layer.clearLayers();
   if (!markId) return;
-  drawFeatures();          // жағдаят — нысандардың астында
-  // Мұрттар (тас жалдар) — контурлардың астында
-  for (const o of markObjects()) {
-    if (!Array.isArray(o.mus) || (mode && mode.kind === 'edit' && mode.id === o.id)) continue;
-    for (const ln of o.mus) {
-      L.polyline(ln, { ...MUS_LINE, color: o.id === selId ? ST.sel : ST.line }).addTo(layer);
-      L.polyline(ln, { opacity: 0, weight: 14, className: 'pj-shape' }).on('click', ev => { if (mode) return; L.DomEvent.stop(ev); select(o.id); })
-        .on('dblclick', ev => { if (mode) return; L.DomEvent.stop(ev); openObjDialog(o); }).addTo(layer);
-    }
-  }
-  for (const o of markObjects()) {
-    const sel = o.id === selId;
-    const ll = hasContour(o) ? contourLL(o) : null;
-    const kurgan = !o.kind || o.kind === 'kurgan' || o.kind === 'other';
-    const dug = isDug(o);
-    // Контур: қорған — қоңыр, қазылған қорған — қиғаш штрих, қорымның құрылыстары — сұр, қоршау — толтырусыз; контурсыз қорым нысаны — жоспардағы белгісі
-    const shape = ll
-      ? L.polygon(ll, { color: sel ? ST.sel : ST.line, weight: sel ? 3 : 1.5, fillColor: kurgan ? ST.fill : '#8a8070', fillOpacity: o.kind === 'korshau' ? 0 : 0.55,
-        dashArray: o.kind === 'korshau' ? '6 4' : null, className: 'pj-shape' + (dug ? ' pj-dug' : '') })
-      : kurgan
-        ? L.circleMarker([o.lat, o.lon], { radius: sel ? 6 : 4.5, color: sel ? ST.sel : dug ? ST.line : '#fff', weight: 2, fillColor: dug ? '#fff' : ST.line, fillOpacity: 1, className: 'pj-shape' })
-        : L.marker([o.lat, o.lon], { keyboard: false, icon: L.divIcon({ className: 'pj-shape pj-glyph' + (sel ? ' is-sel' : ''), iconSize: [18, 18], iconAnchor: [9, 9],
-          html: '<svg viewBox="-2.6 -2.6 5.2 5.2" width="18" height="18" aria-hidden="true">' + glyph(o.kind, 0, 0) + '</svg>' }) });
-    shape.bindTooltip(esc(o.num), { permanent: true, direction: 'right', offset: [ll ? 0 : 6, 0], className: 'pj-num' + (sel ? ' is-sel' : '') });
-    shape.on('click', ev => { if (mode) return; L.DomEvent.stop(ev); select(o.id); });
-    shape.on('dblclick', ev => { if (mode) return; L.DomEvent.stop(ev); openObjDialog(o); });
-    shape.addTo(layer);
-  }
+  drawPlan(layer, markId, false);
   const v = pointerValues(ctxFor(UI));
   if (v) {
     const p = curPlan();
@@ -138,12 +113,82 @@ function drawLayer() {
       .on('click', ev => { if (mode) return; L.DomEvent.stop(ev); openPtrDialog(); }).addTo(layer);
   }
 }
+/** Ескерткіштің (id) жоспарын grp-ке салу: жағдаят, мұрттар, нысандар. ref — «Қорғау аймағындағы» анықтамалық көшірме:
+    басылмайды (шекара нүктесін қоюға кедергі жоқ), таңдау мен редакциялау көрсетілмейді, өз панесінде (аймақтың астында). */
+function drawPlan(grp, id, ref) {
+  const O = o => (ref ? { ...o, interactive: false, pane: 'pjRef' } : o);
+  drawFeatures(grp, id, ref);          // жағдаят — нысандардың астында
+  // Мұрттар (тас жалдар) — контурлардың астында
+  for (const o of markObjects(id)) {
+    if (!Array.isArray(o.mus) || (!ref && mode && mode.kind === 'edit' && mode.id === o.id)) continue;
+    for (const ln of o.mus) {
+      L.polyline(ln, O({ ...MUS_LINE, color: !ref && o.id === selId ? ST.sel : ST.line })).addTo(grp);
+      if (ref) continue;
+      L.polyline(ln, { opacity: 0, weight: 14, className: 'pj-shape' }).on('click', ev => { if (mode) return; L.DomEvent.stop(ev); select(o.id); })
+        .on('dblclick', ev => { if (mode) return; L.DomEvent.stop(ev); openObjDialog(o); }).addTo(grp);
+    }
+  }
+  for (const o of markObjects(id)) {
+    const sel = !ref && o.id === selId;
+    const ll = hasContour(o) ? contourLL(o) : null;
+    const kurgan = !o.kind || o.kind === 'kurgan' || o.kind === 'other';
+    const dug = isDug(o);
+    // Контур: қорған — қоңыр, қазылған қорған — қиғаш штрих, қорымның құрылыстары — сұр, қоршау — толтырусыз; контурсыз қорым нысаны — жоспардағы белгісі
+    const shape = ll
+      ? L.polygon(ll, O({ color: sel ? ST.sel : ST.line, weight: sel ? 3 : 1.5, fillColor: kurgan ? ST.fill : '#8a8070', fillOpacity: o.kind === 'korshau' ? 0 : 0.55,
+        dashArray: o.kind === 'korshau' ? '6 4' : null, className: 'pj-shape' + (dug ? ' pj-dug' : '') }))
+      : kurgan
+        ? L.circleMarker([o.lat, o.lon], O({ radius: sel ? 6 : 4.5, color: sel ? ST.sel : dug ? ST.line : '#fff', weight: 2, fillColor: dug ? '#fff' : ST.line, fillOpacity: 1, className: 'pj-shape' }))
+        : L.marker([o.lat, o.lon], O({ keyboard: false, icon: L.divIcon({ className: 'pj-shape pj-glyph' + (sel ? ' is-sel' : ''), iconSize: [18, 18], iconAnchor: [9, 9],
+          html: '<svg viewBox="-2.6 -2.6 5.2 5.2" width="18" height="18" aria-hidden="true">' + glyph(o.kind, 0, 0) + '</svg>' }) }));
+    shape.bindTooltip(esc(o.num), { permanent: true, direction: 'right', offset: [ll ? 0 : 6, 0], className: 'pj-num' + (sel ? ' is-sel' : '') });
+    if (!ref) {
+      shape.on('click', ev => { if (mode) return; L.DomEvent.stop(ev); select(o.id); });
+      shape.on('dblclick', ev => { if (mode) return; L.DomEvent.stop(ev); openObjDialog(o); });
+    }
+    shape.addTo(grp);
+  }
+}
 function paintVisibility() {
   const on = globalThis.MuraSvc?.get?.() === 'plan';
   if (on && !map.hasLayer(layer)) layer.addTo(map);
   if (!on && map.hasLayer(layer)) map.removeLayer(layer);
   if (!map.hasLayer(tempLayer)) tempLayer.addTo(map);
+  paintRef();
 }
+
+/* ======================= «Қорғау аймағы» режиміндегі жоспар =======================
+   Шекараны сызбаға қарап сызу үшін: аймақ байланысқан ескерткіштің (mark_id), ол жоқ болса «Жоспар»-да ашық тұрған
+   ескерткіштің жоспары тек көру үшін салынады (басылмайды, аймақтың астында). Құралдар жолағындағы «Жоспар» батырмасы
+   қосады/өшіреді; таңдау localStorage-та сақталады. Деректер өзгермейді. */
+const REF_KEY = 'pj-ref-zone';
+let refOn = store.get(REF_KEY) !== '0', refSig = '';
+const refLayer = L.featureGroup();
+if (!map.getPane('pjRef')) { const pn = map.createPane('pjRef'); pn.style.zIndex = 390; pn.style.pointerEvents = 'none'; }
+const refBtn = $('qaPlanRef');
+function refTarget() {
+  const zid = globalThis.__qa?.state?.markId;
+  for (const id of [zid, markId]) if (id && marks().some(m => m.id === id) && (markObjects(id).length || markFeatures(id).length)) return id;
+  return '';
+}
+function paintRef() {
+  const zone = globalThis.MuraSvc?.get?.() === 'zone';
+  const id = zone ? refTarget() : '';
+  const sig = refOn && id ? id + '|' + dataVer : '';
+  if (sig !== refSig) { refLayer.clearLayers(); if (sig) drawPlan(refLayer, id, true); refSig = sig; }
+  if (sig && !map.hasLayer(refLayer)) refLayer.addTo(map);
+  if (!sig && map.hasLayer(refLayer)) map.removeLayer(refLayer);
+  if (!refBtn) return;
+  const m = id ? marks().find(x => x.id === id) : null;
+  refBtn.setAttribute('aria-pressed', refOn ? 'true' : 'false');
+  refBtn.classList.toggle('is-off', !id);
+  refBtn.dataset.tip = !id
+    ? tx('Жоспар: бұл аймақтың ескерткішінде жоспар жоқ (аймақты белгіге байланыстырыңыз не «Жоспар»-да ескерткішті ашыңыз)', 'План: у памятника этой зоны нет плана (свяжите зону с меткой или откройте памятник в «Плане»)')
+    : (refOn ? tx('Жоспар көрсетілген: ', 'План показан: ') : tx('Жоспарды көрсету: ', 'Показать план: ')) + markName(m) + tx(' (тек көру үшін; басу — өшіру/қосу)', ' (только просмотр; нажатие — скрыть/показать)');
+}
+if (refBtn) refBtn.addEventListener('click', () => { refOn = !refOn; store.set(REF_KEY, refOn ? '1' : '0'); paintRef(); });
+// Аймақтың байланысқан белгісі (mark_id) өзгергенде — qorgau/app.js
+app.addEventListener('qa:state', () => paintRef());
 function fitObjects(ids) {
   const list = ids ? objects.filter(o => ids.includes(o.id)) : markObjects();
   const pts = [];
@@ -726,31 +771,34 @@ function featIcon(f) {
   return L.divIcon({ className: 'pj-shape pj-glyph pj-fpt', iconSize: [18, 18], iconAnchor: [9, 9],
     html: '<svg viewBox="-2.4 -2.4 4.8 4.8" width="18" height="18" aria-hidden="true">' + featGlyph(f.kind, 0, 0) + '</svg>' });
 }
-function drawFeatures() {
-  for (const f of markFeatures()) {
-    if (mode && mode.kind === 'fedit' && mode.id === f.id) continue;      // редакциялау кезінде — уақытша қабатта
+function drawFeatures(grp = layer, id = markId, ref = false) {
+  const O = o => (ref ? { ...o, interactive: false, pane: 'pjRef' } : o);
+  for (const f of markFeatures(id)) {
+    if (!ref && mode && mode.kind === 'fedit' && mode.id === f.id) continue;      // редакциялау кезінде — уақытша қабатта
     let lyr;
     if (featCat(f.kind) === 'area') {
       if (!Array.isArray(f.pts) || f.pts.length < 3) continue;
       const fc = FAREA[f.kind];
-      lyr = L.polygon(f.pts, { color: fc ? '#5b4a32' : '#333', weight: 1.2, dashArray: fc && f.kind !== 'water' ? '2 3' : null, fillColor: fc || '#000', fillOpacity: fc ? 0.35 : 0, className: 'pj-shape' });
+      lyr = L.polygon(f.pts, O({ color: fc ? '#5b4a32' : '#333', weight: 1.2, dashArray: fc && f.kind !== 'water' ? '2 3' : null, fillColor: fc || '#000', fillOpacity: fc ? 0.35 : 0, className: 'pj-shape' }));
     } else if (featCat(f.kind) === 'line') {
       if (!Array.isArray(f.pts) || f.pts.length < 2) continue;
       const S = FST[f.kind] || FST.line;
       lyr = L.featureGroup();
-      if (f.kind === 'road') L.polyline(f.pts, { color: '#3a352c', weight: 5.2, interactive: false }).addTo(lyr);
-      L.polyline(f.pts, { color: S.c, weight: S.w, dashArray: S.d || null, interactive: false }).addTo(lyr);
-      if (f.kind === 'power') for (const p of f.pts) L.circleMarker(p, { radius: 2.5, color: '#222', weight: 1, fillColor: '#999', fillOpacity: 1, interactive: false }).addTo(lyr);
-      L.polyline(f.pts, { opacity: 0, weight: 14, className: 'pj-shape' }).addTo(lyr);      // жіңішке сызықты басуға ыңғайлы із
+      if (f.kind === 'road') L.polyline(f.pts, O({ color: '#3a352c', weight: 5.2, interactive: false })).addTo(lyr);
+      L.polyline(f.pts, O({ color: S.c, weight: S.w, dashArray: S.d || null, interactive: false })).addTo(lyr);
+      if (f.kind === 'power') for (const p of f.pts) L.circleMarker(p, O({ radius: 2.5, color: '#222', weight: 1, fillColor: '#999', fillOpacity: 1, interactive: false })).addTo(lyr);
+      if (!ref) L.polyline(f.pts, { opacity: 0, weight: 14, className: 'pj-shape' }).addTo(lyr);      // жіңішке сызықты басуға ыңғайлы із
     } else if (f.lat != null) {
       // Биіктік белгілері (импортта жүздеген болуы мүмкін) — жеңіл дөңгелек; қалғандары — өз белгісі
       lyr = f.kind === 'height'
-        ? L.circleMarker([f.lat, f.lon], { radius: 3, color: '#fff', weight: 1, fillColor: '#221d16', fillOpacity: 1, className: 'pj-shape' })
-        : L.marker([f.lat, f.lon], { keyboard: false, icon: featIcon(f) });
+        ? L.circleMarker([f.lat, f.lon], O({ radius: 3, color: '#fff', weight: 1, fillColor: '#221d16', fillOpacity: 1, className: 'pj-shape' }))
+        : L.marker([f.lat, f.lon], O({ keyboard: false, icon: featIcon(f) }));
     } else continue;
-    lyr.bindTooltip(esc(featTitle(f)), { sticky: true, className: 'mk-tip' });
-    lyr.on('click', ev => { if (mode) return; L.DomEvent.stop(ev); openFeatDialog(f); });
-    lyr.addTo(layer);
+    if (!ref) {
+      lyr.bindTooltip(esc(featTitle(f)), { sticky: true, className: 'mk-tip' });
+      lyr.on('click', ev => { if (mode) return; L.DomEvent.stop(ev); openFeatDialog(f); });
+    }
+    lyr.addTo(grp);
   }
 }
 function renderFeatPanel(m) {
