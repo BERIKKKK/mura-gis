@@ -225,7 +225,7 @@
           lab.appendChild(el('span', '', String(b.label || b.key) + (b.required ? ' *' : '')));
           if (kind === 'select') { inp = el('select'); (b.options || []).slice(0, 200).forEach(function (o) { var op = el('option', '', String(o && o.title != null ? loc(o.title) : (o && o.value != null ? o.value : o))); op.value = String(o && o.value != null ? o.value : o); inp.appendChild(op); }); inp.value = v == null ? '' : String(v); }
           else if (kind === 'text') { inp = el('textarea'); inp.rows = Math.max(2, Math.min(16, +b.rows || 5)); inp.value = v == null ? '' : String(v); }
-          else { inp = el('input'); inp.type = kind === 'number' ? 'number' : 'text'; inp.value = v == null ? '' : String(v); }
+          else { inp = el('input'); inp.type = 'text'; if (kind === 'number') inp.inputMode = 'decimal'; inp.value = v == null ? '' : String(v); }   // сан да мәтін өрісі: «9,5» (үтір) теріледі
           lab.appendChild(inp);
         }
         inp.dataset.key = b.key; inp.dataset.kind = kind;
@@ -238,7 +238,7 @@
     var o = {};
     [].forEach.call(box.querySelectorAll('[data-key]'), function (i) {
       var k = i.dataset.kind;
-      o[i.dataset.key] = k === 'boolean' ? i.checked : k === 'number' ? (i.value === '' ? null : Number(i.value)) : i.value;
+      o[i.dataset.key] = k === 'boolean' ? i.checked : k === 'number' ? (i.value.trim() === '' || !isFinite(Number(i.value.trim().replace(',', '.'))) ? null : Number(i.value.trim().replace(',', '.'))) : i.value;
     });
     return o;
   }
