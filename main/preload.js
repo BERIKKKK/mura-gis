@@ -53,6 +53,9 @@ contextBridge.exposeInMainWorld('mura', {
     /** Ұсынылған плагиндер (Mura GIS әзірлеушісі, бағдарламамен бірге келеді): тізім және орнатуға тексеру. */
     catalog: () => ipcRenderer.invoke('mura:plugins-catalog'),
     inspectCatalog: id => ipcRenderer.invoke('mura:plugins-inspect-catalog', id),
+    /** Ресми плагиндердің желідегі жаңартулары (қолтаңбалы тізім): тексеру және таңдалған нұсқаны орнатуға дайындау. */
+    remoteCheck: auto => ipcRenderer.invoke('mura:plugins-remote-check', !!auto),
+    inspectRemote: id => ipcRenderer.invoke('mura:plugins-inspect-remote', id),
     install: (token, grants) => ipcRenderer.invoke('mura:plugins-install', token, grants),
     enable: (id, on) => ipcRenderer.invoke('mura:plugins-enable', id, !!on),
     grants: (id, list) => ipcRenderer.invoke('mura:plugins-grants', id, list),

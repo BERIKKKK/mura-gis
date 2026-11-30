@@ -261,6 +261,15 @@ async function run(win) {
     document.querySelector('.mk-dlg').requestSubmit(); await wait(1200);
     eq(qp.value + ' / ' + qt.value + ' / ' + document.getElementById('qaD1').value, 'В ауылынан 5 км / archeo / 40', 'редактор жаңарды');
     eq(document.getElementById('qaDirty').hidden, true, 'сақталмаған өзгеріс жоқ');
+    // Биіктік/қашықтық: «9,5» (үтір) теріледі → нүктеге ауысады, ереже бойынша қашықтық есептеледі
+    const qType = document.getElementById('qaType'), qH = document.getElementById('qaHeight'), qD2 = document.getElementById('qaD2');
+    const keepT = qType.value, keepH = qH.value, keepD2 = qD2.value;
+    qType.value = 'arch'; qType.dispatchEvent(new Event('change', { bubbles: true }));
+    qH.value = '9,5'; qH.dispatchEvent(new Event('input', { bubbles: true })); await wait(50);
+    eq(qH.value + ' / ' + document.getElementById('qaD1').value, '9.5 / 19', 'биіктік 9,5 → 9.5, қашықтық 2 × h');
+    qD2.value = '12,5'; qD2.dispatchEvent(new Event('input', { bubbles: true }));
+    eq(qD2.value, '12.5', 'қашықтық 12,5 → 12.5');
+    qType.value = keepT; qType.dispatchEvent(new Event('change', { bubbles: true })); qH.value = keepH; qD2.value = keepD2; qD2.dispatchEvent(new Event('input', { bubbles: true }));
     // Экспорт файлының атауы — құжат тілінде
     const names = [], aClick = HTMLAnchorElement.prototype.click;
     HTMLAnchorElement.prototype.click = function () { if (this.download) names.push(this.download.replace(/\\d{4}-\\d\\d-\\d\\d/, 'D')); else aClick.call(this); };

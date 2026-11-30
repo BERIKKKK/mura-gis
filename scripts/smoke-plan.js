@@ -169,6 +169,19 @@ async function run(win) {
     window.__pdf = { kk: Array.from(kk), ru: Array.from(ru) };
     out.ruTitle = S.renderPage(MuraPlan.ctx('ru'), 'general', null, 0).svg.includes('Могильник Салтак-III') + ' / ' + S.renderPage(MuraPlan.ctx('ru'), 'general', null, 0).svg.includes('Актюбинская');
     out.markCoord = __marks.items[0].lat + ', ' + __marks.items[0].lon;
+    // «Қорғау аймағы» режимінде ескерткіштің жоспары (тек көру үшін), «Жоспар» батырмасымен қосылып/өшеді
+    {
+      const wait = t => new Promise(r => setTimeout(r, t));
+      const rb = document.getElementById('qaPlanRef'), pn = MuraMarks.map.getPane('pjRef'), n = () => pn.querySelectorAll('path, .pj-glyph').length;
+      MuraSvc.set('zone'); await wait(300);
+      out.ref1 = rb.getAttribute('aria-pressed') + ' / ' + (n() > 0) + ' / ' + getComputedStyle(pn).pointerEvents;
+      rb.click(); await wait(100);
+      out.ref2 = rb.getAttribute('aria-pressed') + ' / ' + n();
+      rb.click(); await wait(100);
+      out.ref3 = rb.getAttribute('aria-pressed') + ' / ' + (n() > 0);
+      MuraSvc.set('plan'); await wait(300);
+      out.ref4 = n();
+    }
     return out;
   })()`));
   const pdf = await js('window.__pdf');
@@ -451,6 +464,8 @@ async function run(win) {
   check(r.pdf_kk.pages === 4 && r.pdf_kk.a4 && r.pdf_kk.font, 'біріктірілген PDF: 4 бет, A4, қаріп енгізілген');
   check(r.pdf_ru.pages === 1 && r.ruTitle === 'true / true', 'орысша PDF');
   check(r.markCoord === '50.3, 57.2', 'ескерткіштің негізгі координатасы өзгермеді');
+  check(r.ref1 === 'true / true / none' && r.ref2 === 'false / 0' && r.ref3 === 'true / true' && r.ref4 === 0,
+    'қорғау аймағында жоспар көрінеді (басылмайды), батырмамен өшіп-қосылады, басқа режимде жоқ (' + [r.ref1, r.ref2, r.ref3, r.ref4].join(' | ') + ')');
   check(/^plan \/ нысан: 3 \/ 22600 \/ Салтақ-III қорымы$/.test(r.reload), 'қайта ашқанда сақталған');
   check(r.leave === 'zone / жабық' && r.key4 === 'plan', 'қызмет ауысуы');
   // 3-кезең: жағдаят белгілері

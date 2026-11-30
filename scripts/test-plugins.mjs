@@ -138,6 +138,33 @@ await t('каталог: ұсынылған NIPD, архиві тұрақты, �
   eq(m2.install(r2.token, []).source, 'file', 'файлмен қайта орнатылса — мәртебе файлдікі');
 });
 
+await t('желіден жаңарту: тізімнің Ed25519 қолтаңбасы, бүлінген тізім/архив қабылданбайды', async () => {
+  const crypto = require('node:crypto');
+  const R = require(ROOT + '/main/plugins/remote.js'), C = require(ROOT + '/main/plugins/catalog.js');
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const pub = publicKey.export({ type: 'spki', format: 'pem' });
+  const c = C.list()[1], buf = C.pack(c.dir), m = c.manifest;
+  const entry = { id: m.id, version: '9.9.9', apiVersion: m.apiVersion, minAppVersion: m.minAppVersion, platforms: m.platforms, name: m.name, permissions: m.permissions,
+    file: m.id + '-9.9.9.muraplug', size: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex') };
+  const raw = Buffer.from(JSON.stringify({ format: 1, generated_at: 'x', plugins: [entry, { id: 'BAD id', version: '1' }] }));
+  const sig = crypto.sign(null, raw, privateKey).toString('base64');
+  const site = { 'plugins.json': raw, 'plugins.json.sig': Buffer.from(sig), [entry.file]: buf };
+  const fetchFn = async url => { const b = site[url.replace('https://x/', '')]; return { ok: !!b, status: b ? 200 : 404, arrayBuffer: async () => b }; };
+  const r = await R.fetchIndex(fetchFn, pub, 'https://x/');
+  eq(r.index.plugins.map(p => [p.id, p.version]), [[m.id, '9.9.9']], 'бүлінген жазба тасталады');
+  eq((await R.download(fetchFn, r.index.plugins[0], 'https://x/')).equals(buf), true);
+  const bad = async (fn, re) => { try { await fn(); } catch (e) { if (re.test(e.message)) return; throw e; } throw new Error('қате күтілді: ' + re); };
+  site['plugins.json'] = Buffer.from(raw.toString().replace('9.9.9', '9.9.8'));
+  await bad(() => R.fetchIndex(fetchFn, pub, 'https://x/'), /қолтаңбасы жарамсыз/);
+  const other = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
+  site['plugins.json'] = raw;
+  await bad(() => R.fetchIndex(fetchFn, other, 'https://x/'), /қолтаңбасы жарамсыз/);
+  site[entry.file] = Buffer.concat([buf, Buffer.from([0])]);
+  await bad(() => R.download(fetchFn, r.index.plugins[0], 'https://x/'), /сәйкес емес/);
+  await bad(() => R.fetchIndex(fetchFn, '', 'https://x/'), /ашық кілті жоқ/);
+  await bad(() => R.fetchIndex(async () => ({ ok: false, status: 404 }), pub, 'https://x/'), /әзірге жоқ/);
+});
+
 /* ---------- Геометрия, атрибуттар ---------- */
 await t('geo: аудан, бағыт (RFC 7946), тексеру, түрлендіру', () => {
   const sq = [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]];
@@ -257,6 +284,30 @@ await t('Атау сәйкестендіргіш: атау (рим цифры, �
   const s = DMM.suggest([dec], { name: '', lat: near.lat, lon: near.lon }, idx);
   eq([s[0].row.n, s[0].d < 50], [2, true], 'атаусыз — орны бойынша');
 });
+await t('Атау сәйкестендіргіш: республикалық тізім — бөлім облыс, аудан орналасқан жерінен; 318-НҚ мәліметтері', () => {
+  eq(DMD.splitDistrict('Байғанин ауданы, Жарқамыс ауылынан оңтүстік-батысқа қарай 66,9 шақырым'), { district: 'Байғанин ауданы', place: 'Жарқамыс ауылынан оңтүстік-батысқа қарай 66,9 шақырым' });
+  eq(DMD.splitDistrict('Байганинский район, в 66,9 километрах к юго-западу от села Жаркамыс'), { district: 'Байганинский район', place: 'в 66,9 километрах к юго-западу от села Жаркамыс' });
+  eq(DMD.splitDistrict('Жамбыл ауданының Қарабастау ауылы'), { district: 'Жамбыл ауданы', place: 'Қарабастау ауылы' });
+  eq(DMD.splitDistrict('село Карабастау Жамбылского района'), { district: 'Жамбылский район', place: 'село Карабастау' });
+  eq(DMD.splitDistrict('Қармақшы ауданының аумағында').place, 'Қармақшы ауданының аумағында', 'орнында басқа ештеңе қалмайды');
+  eq(DMD.splitDistrict('Орал қаласынан оңтүстік-шығысқа қарай 12 шақырым').district, '', 'қаладан қашықтық — аудан емес');
+  const c = s => ({ paras: [s] });
+  const doc = l => ({ kind: 'docx', paras: l === 'kk' ? ['Қазақстан Республикасы Мәдениет және ақпарат министрінің 2025 жылғы 11 шiлдедегi № 318-НҚ бұйрығы', 'Республикалық маңызы бар ескерткіштер'] : ['Приказ Министра культуры и информации Республики Казахстан от 11 июля 2025 года № 318-НҚ'],
+    tables: [[
+      [c('№'), c(l === 'kk' ? 'Атауы' : 'Наименование'), c(l === 'kk' ? 'Түрі' : 'Вид'), c(l === 'kk' ? 'Орналасқан жері' : 'Местонахождение')],
+      [{ paras: [l === 'kk' ? 'Астана қаласы' : 'город Астана'], span: 4 }],
+      [c('1'), c(l === 'kk' ? 'Бозоқ қалашығы' : 'Городище Бозоқ'), c('археология'), c(l === 'kk' ? 'Отырар көшесі, 1' : 'улица Отырар, 1')],
+      [{ paras: [l === 'kk' ? 'Ақтөбе облысы' : 'Актюбинская область'], span: 4 }],
+      [c('2'), c(l === 'kk' ? 'Сүндет кесенесі' : 'Мавзолей Сундета'), c('археология'), c(l === 'kk' ? 'Байғанин ауданы, Жарқамыс ауылынан оңтүстік-батысқа қарай 66,9 шақырым' : 'Байганинский район, в 66,9 километрах к юго-западу от села Жаркамыс')],
+    ]] });
+  const k = DMD.analyze(doc('kk')), r = DMD.analyze(doc('ru'));
+  eq([k.lang, k.meta.number, k.meta.date, r.lang, r.meta.number, r.meta.date], ['kk', '318-НҚ', '2025-07-11', 'ru', '318-НҚ', '2025-07-11']);
+  eq(k.rows.map(x => [x.oblast, x.district, x.place]), [['Астана қаласы', '', 'Отырар көшесі, 1'], ['Ақтөбе облысы', 'Байғанин ауданы', 'Жарқамыс ауылынан оңтүстік-батысқа қарай 66,9 шақырым']]);
+  eq([r.rows[1].oblast, r.rows[1].district, r.rows[1].place], ['Актюбинская область', 'Байганинский район', 'в 66,9 километрах к юго-западу от села Жаркамыс']);
+  const dec = { id: 'x', meta: {}, prepared: DMM.prepare({ rows: [{ n: 2, oblast_kk: 'Ақтөбе облысы', district_kk: 'Байғанин ауданы', name_kk: 'Сүндет кесенесі' }] }) };
+  eq(DMM.suggest([dec], { name: 'Сүндет', oblast: 'Ақтөбе облысы' }, new Map()).length, 1);
+  eq(DMM.suggest([dec], { name: 'Сүндет', oblast: 'Атырау облысы' }, new Map()).length, 0, 'басқа облыс');
+});
 const dmFx = o => ({ lang: 'kk', storage: {}, layers: {}, answers: { dialog: 'primary' }, ...o });
 let dmStore = null;
 await t('Атау сәйкестендіргіш: кемінде 2 файл; екі тілдегі қаулы жүктеледі, файлдың өзі сақталмайды', async () => {
@@ -287,6 +338,17 @@ await t('Атау сәйкестендіргіш: mark.suggest — белгі а
   if (!(h1.result.items.length === 0 && /Атауын жаза бастаңыз/.test(h1.result.hint) && /№ 306/.test(h1.result.hint))) throw new Error('кеңес (атау жоқ): ' + JSON.stringify(h1.result));
   const h2 = await run({ dir: DM, command: 'suggest', fixture: dmFx({ storage: dmStore, selection: { ...sel, fields: { ...sel.fields, name: 'Абат-Байтақ' } } }), out: path.join(tmp, 'dm8'), quiet: true });
   if (!/«Абат-Байтақ» ресми тізімде табылмады/.test(h2.result.hint || '')) throw new Error('кеңес (табылмады): ' + JSON.stringify(h2.result));
+});
+await t('Атау сәйкестендіргіш: бұрын сақталған республикалық тізім — облыс пен аудан ұсыныста бөлек', async () => {
+  const old = { index: [{ id: 'n318', number: '318-НҚ', date: '2025-07-11', rows: 1, districts: 1 }],
+    'd:n318': { id: 'n318', meta: { number: '318-НҚ', category: 'rep' }, rows: [[69, 'Ақтөбе облысы', 'Актюбинская область', 'Сүндет кесенесі', 'Мавзолей Сундета', 'ХІХ ғасырдың аяғы', 'конец ХІХ века', 'arch',
+      'Байғанин ауданы, Жарқамыс ауылынан оңтүстік-батысқа қарай 66,9 шақырым', 'Байганинский район, в 66,9 километрах к юго-западу от села Жаркамыс', '', '']] } };
+  const sel = { layer: 'marks', id: null, saved: false, lat: 47.5, lon: 55.8, fields: { name: 'Сүндет кесенесі', oblast: 'Ақтөбе облысы' } };
+  const r = await run({ dir: DM, command: 'suggest', fixture: dmFx({ storage: old, selection: sel }), out: path.join(tmp, 'dm10'), quiet: true });
+  const f = r.result.items[0].fields;
+  eq([f.oblast, f.district, f.place, f.place_ru, f.category], ['Ақтөбе облысы', 'Байғанин ауданы', 'Жарқамыс ауылынан оңтүстік-батысқа қарай 66,9 шақырым', 'в 66,9 километрах к юго-западу от села Жаркамыс', 'rep']);
+  const r2 = await run({ dir: DM, command: 'suggest', fixture: dmFx({ storage: old, selection: { ...sel, fields: { ...sel.fields, oblast: 'Атырау облысы' } } }), out: path.join(tmp, 'dm11'), quiet: true });
+  eq(r2.result.items.length, 0, 'басқа облыс');
 });
 await t('Атау сәйкестендіргіш: zone.suggest (2.4.4) — қорғау аймағы: атау бойынша, шекара — Polygon', async () => {
   eq(M.validateManifest({ ...base, contributes: { 'zone.suggest': [{ command: 's', title: 'S' }] } }).ok, true, 'zone.suggest нүктесі');

@@ -372,6 +372,12 @@ export function computeZones(pts, dists, custom, method = zoneMethod) {
 
 /* ======================= Күй ======================= */
 const state = { pts: [], custom: null, add: false, loadedId: null, loadedName: '', markId: null };   // loadedId — ашық тұрған сақталған жазба, markId — байланысқан белгі
+// Байланысқан белгі өзгергенде хабарлау: «Жоспар» қабаты (plan/plan.js) сол ескерткіштің жоспарын көрсетеді
+{
+  let mk = null;
+  Object.defineProperty(state, 'markId', { enumerable: true, get: () => mk,
+    set: v => { if (v === mk) return; mk = v; document.getElementById('qaApp')?.dispatchEvent(new CustomEvent('qa:state')); } });
+}
 let R = null;
 let genTouched = false, genRuTouched = false;
 
@@ -2002,6 +2008,16 @@ F.gen.addEventListener('input', () => { genTouched = F.gen.value.trim() !== ''; 
 for (const k of ['period', 'oblast', 'district', 'place', 'desc']) F[k].addEventListener('input', () => recompute(true));
 F.district.addEventListener('change', () => recompute(true));
 F.type.addEventListener('change', () => { applyRule(true); recompute(true); });
+/* Биіктік пен қашықтық — мәтін өрісі (type="number" интерфейс тіліне қарай «9,5»-тегі үтірді қабылдамайды).
+   Үтір терген бойда нүктеге ауысады: сақталатын пішім бұрынғыдай («9.5»), оқитын код пен Android өзгермейді.
+   Capture — өрістің басқа тыңдаушыларынан бұрын орындалады. */
+for (const k of ['height', 'd1', 'd2', 'd3']) F[k].addEventListener('input', e => {
+  const el = e.target, v = el.value;
+  if (!v.includes(',')) return;
+  const pos = el.selectionStart;
+  el.value = v.replace(/,/g, '.');
+  if (pos != null) el.setSelectionRange(pos, pos);
+}, true);
 F.height.addEventListener('input', () => { applyRule(true); recompute(true); });
 for (const k of ['d1', 'd2', 'd3']) F[k].addEventListener('input', () => recompute(true));
 F.d1.addEventListener('change', () => { // 8–9-тармақ: реттеу мен ландшафт аймақтары қорғау аймағына тең
