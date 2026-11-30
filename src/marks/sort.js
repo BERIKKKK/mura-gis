@@ -119,7 +119,10 @@ function kkCompare(a, b) {
   return A.length - B.length;
 }
 export const compareText = (a, b) => kkCompare(a, b);
-export const compareNames = (a, b) => kkCompare(nameKey(a), nameKey(b)) || (String(a ?? '') < String(b ?? '') ? -1 : String(a ?? '') > String(b ?? '') ? 1 : 0);
+/* Мемлекеттік тізімдегідей: алдымен әріппен басталатын атаулар (әліпби бойынша), санмен басталатындар — соңында
+   («101 дербес атқыштар бригадасы…», «1986-1990 жылдары…»). Атаудың ішіндегі сан бұрынғыдай әріптен бұрын салыстырылады. */
+const digitFirst = s => (/^\d/.test(nameKey(s)) ? 1 : 0);
+export const compareNames = (a, b) => digitFirst(a) - digitFirst(b) || kkCompare(nameKey(a), nameKey(b)) || (String(a ?? '') < String(b ?? '') ? -1 : String(a ?? '') > String(b ?? '') ? 1 : 0);
 
 /** Санаттардың реті (6-бап): халықаралық → республикалық → жергілікті маңызы бар → анықталмаған. */
 export const CATEGORY_ORDER = { intl: 0, rep: 1, local: 2 };
