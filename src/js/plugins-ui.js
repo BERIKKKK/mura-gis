@@ -447,23 +447,40 @@
   });
 
   /* ======================= «Баптаулар → Плагиндер» ======================= */
-  var pane = null, sub = 'installed', data = null, report = null, openItem = {}, busy = false, err = '', cat = [];
-  function mount(p) { pane = p; info().then(paint); }
+  var pane = null, sub = 'installed', data = null, report = null, openItem = {}, busy = false, err = '', cat = [], catRemote = null, checking = false;
+  function mount(p) { pane = p; info().then(paint).then(function () { remoteCheck(true); }); }
+  /** Ресми плагиндердің желідегі жаңартулары: auto — терезе ашылғанда (12 сағатта бір рет), әйтпесе батырма бойынша. */
+  function remoteCheck(auto) {
+    if (!P.remoteCheck || checking || (auto && !(catRemote && catRemote.enabled))) return;
+    checking = true; if (!auto) draw();
+    P.remoteCheck(!!auto).then(function (r) {
+      checking = false;
+      if (r && r.ok) { cat = r.items; catRemote = r.remote; }
+      if (pane) draw();
+      if (!auto && r && r.ok) {
+        var n = cat.filter(function (c) { return c.remote && c.compat.ok && (!c.installed || c.installed.cmp > 0); }).length;
+        if (!r.remote.error) toast(n ? tx('Жаңарту бар: ', 'Доступно обновлений: ') + n : tx('Ресми плагиндердің бәрі соңғы нұсқада.', 'Все официальные плагины — последней версии.'));
+      }
+    });
+  }
   function unmount() { pane = null; report = null; }
   function paint() {
     if (!pane) return;
-    Promise.all([P.list(), P.catalog ? P.catalog() : null]).then(function (a) {
+    return Promise.all([P.list(), P.catalog ? P.catalog() : null]).then(function (a) {
       data = a[0] && a[0].ok ? a[0] : { plugins: [], suspended: false };
       cat = a[1] && a[1].ok ? a[1].items : [];
+      catRemote = a[1] && a[1].ok ? a[1].remote || null : null;
       draw();
     });
   }
+  /** Орнатылған ресми плагиндердің жаңа нұсқасы бар ма. */
+  function nUpd() { return cat.filter(function (c) { return c.compat.ok && c.installed && c.installed.cmp > 0; }).length; }
   function draw() {
     if (!pane) return;
     var h = '<div class="mura-pl-sub" role="tablist">' +
       ['installed', 'install', 'dev'].map(function (k) {
         var t = { installed: tx('Орнатылған', 'Установленные'), install: tx('Плагин орнату', 'Установка плагина'), dev: tx('Әзірлеушілерге', 'Разработчикам') }[k];
-        return '<button type="button" role="tab" data-sub="' + k + '" aria-selected="' + (sub === k) + '">' + t + (k === 'installed' && data.plugins.length ? ' (' + data.plugins.length + ')' : '') + '</button>';
+        return '<button type="button" role="tab" data-sub="' + k + '" aria-selected="' + (sub === k) + '">' + t + (k === 'installed' && data.plugins.length ? ' (' + data.plugins.length + ')' : '') + (k === 'install' && nUpd() ? ' <span class="mura-pl-st is-on">' + tx('жаңарту: ', 'обновления: ') + nUpd() + '</span>' : '') + '</button>';
       }).join('') + '</div>';
     if (err) h += '<p class="mura-err" role="alert">' + esc(err) + '</p>';
     if (sub === 'installed') h += installedHtml();
@@ -565,14 +582,22 @@
   }
   function catalogHtml() {
     if (!cat.length) return '';
-    return '<h4 class="mura-set-h">' + tx('Ұсынылған плагиндер', 'Рекомендуемые плагины') + '</h4>' +
+    var rs = '';
+    if (catRemote && catRemote.enabled) {
+      rs = '<div class="mura-pl-upd"><button type="button" class="btn btn--ghost btn--sm" data-rcheck' + (busy || checking ? ' disabled' : '') + '>' +
+        (checking ? tx('Тексерілуде…', 'Проверка…') : tx('Жаңартуды тексеру', 'Проверить обновления')) + '</button> <span class="mura-hint">' +
+        (catRemote.error ? '<span class="mura-pl-st is-bad">' + esc(catRemote.error) + '</span>'
+          : catRemote.checked_at ? tx('Соңғы тексеру: ', 'Последняя проверка: ') + esc(fmt(catRemote.checked_at)) + tx(' · жаңартулар Mura GIS қолтаңбасымен тексеріледі', ' · обновления проверяются по подписи Mura GIS') : '') +
+        '</span></div>';
+    }
+    return '<h4 class="mura-set-h">' + tx('Ұсынылған плагиндер', 'Рекомендуемые плагины') + '</h4>' + rs +
       '<p class="mura-hint">' + tx('Mura GIS әзірлеушісі жасаған үлгі плагиндер. Бағдарламамен бірге келеді (интернет керек емес), бірақ ядроға кірмейді: орнату міндетті емес, кез келген уақытта өшіруге не жоюға болады.',
         'Плагины-образцы от разработчика Mura GIS. Поставляются вместе с программой (интернет не нужен), но не входят в ядро: установка необязательна, их можно в любой момент отключить или удалить.') + '</p>' +
       '<ul class="mura-pl-list">' + cat.map(function (c) {
         var inst = c.installed, btn;
         if (!c.compat.ok) btn = '<span class="mura-pl-st is-bad">' + tx('Үйлесімсіз', 'Несовместим') + '</span>';
         else if (inst && inst.source === 'official' && inst.cmp <= 0) btn = '<span class="mura-pl-st is-on">' + tx('Орнатылған', 'Установлен') + '</span>';
-        else btn = '<button type="button" class="btn btn--primary btn--sm" data-cat="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>' +
+        else btn = '<button type="button" class="btn btn--primary btn--sm" ' + (c.remote ? 'data-remote' : 'data-cat') + '="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>' +
           (inst ? (inst.cmp > 0 ? tx('Жаңарту', 'Обновить') + ' (' + esc(inst.version) + ' → ' + esc(c.version) + ')' : tx('Ресми нұсқаны орнату', 'Установить официальную версию')) : tx('Орнату', 'Установить')) + '</button>';
         return '<li class="mura-pl-it mura-pl-cat"><div class="mura-pl-row">' + (c.icon ? '<img class="mura-pl-ic" src="' + esc(c.icon) + '" alt="">' : '<span class="mura-pl-ic">' + svg(IC.plug, 22) + '</span>') +
           '<div class="mura-pl-main"><b>' + esc(loc(c.name)) + '</b> <span class="mura-pl-ver">' + esc(c.version) + '</span> ' + sourceBadge('official') + ' <span class="mura-pl-tag">' + tx('үлгі', 'образец') + '</span>' +
@@ -659,6 +684,8 @@
       }
       if (t.closest('[data-pick]')) { pickFile(false); return; }
       if (t.closest('[data-cat]')) { pickCatalog(t.closest('[data-cat]').dataset.cat); return; }
+      if (t.closest('[data-remote]')) { pickCatalog(t.closest('[data-remote]').dataset.remote, true); return; }
+      if (t.closest('[data-rcheck]')) { remoteCheck(false); return; }
       if (t.closest('[data-check]')) { sub = 'install'; pickFile(true); return; }
       if (t.closest('[data-cancel]')) { report = null; draw(); return; }
       if (t.closest('[data-install]')) { doInstall(); return; }
@@ -689,9 +716,9 @@
       return { type: 'field', key: s.key, kind: s.type === 'string' ? 'string' : s.type, label: loc(s.title), description: loc(s.description), options: s.options, rows: 8 };
     }), p.settings);
   }
-  function pickCatalog(id) {
+  function pickCatalog(id, fromNet) {
     busy = true; err = ''; draw();
-    P.inspectCatalog(id).then(function (r) {
+    (fromNet ? P.inspectRemote(id) : P.inspectCatalog(id)).then(function (r) {
       busy = false;
       if (!r.ok) { err = r.error; report = null; } else report = r.report;
       sub = 'install'; draw();

@@ -138,6 +138,33 @@ await t('каталог: ұсынылған NIPD, архиві тұрақты, �
   eq(m2.install(r2.token, []).source, 'file', 'файлмен қайта орнатылса — мәртебе файлдікі');
 });
 
+await t('желіден жаңарту: тізімнің Ed25519 қолтаңбасы, бүлінген тізім/архив қабылданбайды', async () => {
+  const crypto = require('node:crypto');
+  const R = require(ROOT + '/main/plugins/remote.js'), C = require(ROOT + '/main/plugins/catalog.js');
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const pub = publicKey.export({ type: 'spki', format: 'pem' });
+  const c = C.list()[1], buf = C.pack(c.dir), m = c.manifest;
+  const entry = { id: m.id, version: '9.9.9', apiVersion: m.apiVersion, minAppVersion: m.minAppVersion, platforms: m.platforms, name: m.name, permissions: m.permissions,
+    file: m.id + '-9.9.9.muraplug', size: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex') };
+  const raw = Buffer.from(JSON.stringify({ format: 1, generated_at: 'x', plugins: [entry, { id: 'BAD id', version: '1' }] }));
+  const sig = crypto.sign(null, raw, privateKey).toString('base64');
+  const site = { 'plugins.json': raw, 'plugins.json.sig': Buffer.from(sig), [entry.file]: buf };
+  const fetchFn = async url => { const b = site[url.replace('https://x/', '')]; return { ok: !!b, status: b ? 200 : 404, arrayBuffer: async () => b }; };
+  const r = await R.fetchIndex(fetchFn, pub, 'https://x/');
+  eq(r.index.plugins.map(p => [p.id, p.version]), [[m.id, '9.9.9']], 'бүлінген жазба тасталады');
+  eq((await R.download(fetchFn, r.index.plugins[0], 'https://x/')).equals(buf), true);
+  const bad = async (fn, re) => { try { await fn(); } catch (e) { if (re.test(e.message)) return; throw e; } throw new Error('қате күтілді: ' + re); };
+  site['plugins.json'] = Buffer.from(raw.toString().replace('9.9.9', '9.9.8'));
+  await bad(() => R.fetchIndex(fetchFn, pub, 'https://x/'), /қолтаңбасы жарамсыз/);
+  const other = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
+  site['plugins.json'] = raw;
+  await bad(() => R.fetchIndex(fetchFn, other, 'https://x/'), /қолтаңбасы жарамсыз/);
+  site[entry.file] = Buffer.concat([buf, Buffer.from([0])]);
+  await bad(() => R.download(fetchFn, r.index.plugins[0], 'https://x/'), /сәйкес емес/);
+  await bad(() => R.fetchIndex(fetchFn, '', 'https://x/'), /ашық кілті жоқ/);
+  await bad(() => R.fetchIndex(async () => ({ ok: false, status: 404 }), pub, 'https://x/'), /әзірге жоқ/);
+});
+
 /* ---------- Геометрия, атрибуттар ---------- */
 await t('geo: аудан, бағыт (RFC 7946), тексеру, түрлендіру', () => {
   const sq = [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]];

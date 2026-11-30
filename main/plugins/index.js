@@ -9,6 +9,7 @@ const M = require('../../plugin-sdk/lib/manifest.cjs');
 const { PluginManager } = require('./manager');
 const { PluginHost, SCHEME, LAYERS } = require('./host');
 const catalog = require('./catalog');
+const remote = require('./remote');
 
 const SDK_DIR = path.join(__dirname, '..', '..', 'plugin-sdk');
 
@@ -103,20 +104,74 @@ function setup(o) {
     }
     return { report };
   });
-  /** Ұсынылған плагиндер (бағдарламамен бірге келеді, Mura GIS әзірлеушісі жасаған) және олардың орнату күйі. */
-  handle('mura:plugins-catalog', () => ({
-    items: catalog.list().map(c => {
-      const p = mgr.get(c.id), m = c.manifest;
-      const inst = p && p.manifest ? { version: p.manifest.version, source: p.source, cmp: M.compareVersions(m.version, p.manifest.version) } : null;
-      return { id: c.id, name: m.name, version: m.version, description: m.description || '', author: m.author, license: m.license || '', permissions: m.permissions,
-        contributes: m.contributes, tags: c.tags, compat: M.compatibility(m, mgr.env), installed: inst,
+  /* ---------- Ресми плагиндердің желідегі жаңартулары (remote.js: қолтаңбалы тізім) ----------
+     Тексерілген тізім userData/plugins/remote/ қалтасында сақталады және әр іске қосылғанда қайта тексеріледі. */
+  const rdir = path.join(mgr.dir, 'remote');
+  const rstate = { index: null, checked_at: '', error: '' };
+  try {
+    const raw = fs.readFileSync(path.join(rdir, remote.INDEX)), sig = fs.readFileSync(path.join(rdir, remote.INDEX + '.sig'), 'utf8');
+    remote.verify(raw, sig);
+    rstate.index = remote.parseIndex(raw);
+    rstate.checked_at = fs.statSync(path.join(rdir, remote.INDEX)).mtime.toISOString();
+  } catch (e) { /* әлі тексерілмеген не жарамсыз — еленбейді */ }
+  const netFetch = (url, opts) => electron.net.fetch(url, { ...opts, headers: { 'User-Agent': 'MuraGIS/' + appVersion } });
+  async function checkRemote() {
+    try {
+      const r = await remote.fetchIndex(netFetch);
+      fs.mkdirSync(rdir, { recursive: true });
+      for (const [n, b] of [[remote.INDEX, r.raw], [remote.INDEX + '.sig', r.sig]]) { fs.writeFileSync(path.join(rdir, n + '.tmp'), b); fs.renameSync(path.join(rdir, n + '.tmp'), path.join(rdir, n)); }
+      rstate.index = r.index; rstate.error = '';
+    } catch (e) {
+      rstate.error = e.code === 'none' ? '' : e.message;
+      if (e.code === 'none') rstate.index = { generated_at: '', plugins: [] };
+    }
+    rstate.checked_at = new Date().toISOString();
+  }
+  const remoteOf = id => (rstate.index ? rstate.index.plugins.find(x => x.id === id) : null) || null;
+
+  /** Ұсынылған плагиндер (бағдарламамен бірге келеді не қолтаңбалы тізімнен, Mura GIS әзірлеушісі) және олардың орнату күйі.
+      Желідегі нұсқа бағдарлама ішіндегіден жаңа болса — `remote` (сол нұсқа орнатылады). */
+  const catalogView = () => {
+    const items = catalog.list().map(c => {
+      const p = mgr.get(c.id), m = c.manifest, r = remoteOf(c.id);
+      const best = r && M.compareVersions(r.version, m.version) > 0 ? r : null;
+      const ver = best ? best.version : m.version;
+      const inst = p && p.manifest ? { version: p.manifest.version, source: p.source, cmp: M.compareVersions(ver, p.manifest.version) } : null;
+      return { id: c.id, name: m.name, version: ver, description: m.description || '', author: m.author, license: m.license || '', permissions: best ? best.permissions : m.permissions,
+        contributes: m.contributes, tags: c.tags, compat: M.compatibility(best || m, mgr.env), installed: inst, remote: !!best,
         icon: m.icon ? (() => { try { const b = fs.readFileSync(path.join(c.dir, ...m.icon.split('/'))); return 'data:' + (/\.svg$/i.test(m.icon) ? 'image/svg+xml' : 'image/png') + ';base64,' + b.toString('base64'); } catch (e) { return null; } })() : null };
-    }),
-  }));
+    });
+    // Бағдарламада әлі жоқ, бірақ қолтаңбалы тізімде бар жаңа ресми плагиндер
+    for (const r of (rstate.index ? rstate.index.plugins : [])) {
+      if (items.some(x => x.id === r.id)) continue;
+      const p = mgr.get(r.id);
+      items.push({ id: r.id, name: r.name, version: r.version, description: r.description, author: null, license: r.license, permissions: r.permissions, contributes: {}, tags: [],
+        compat: M.compatibility(r, mgr.env), installed: p && p.manifest ? { version: p.manifest.version, source: p.source, cmp: M.compareVersions(r.version, p.manifest.version) } : null, remote: true, icon: null });
+    }
+    return { items, remote: { enabled: !!remote.PUBLIC_KEY, checked_at: rstate.checked_at, error: rstate.error } };
+  };
+  handle('mura:plugins-catalog', () => catalogView());
+  /** Желіден тексеру. auto: true — соңғы тексеруден 12 сағат өтпесе, желіге сұраныс жіберілмейді. */
+  handle('mura:plugins-remote-check', async auto => {
+    if (remote.PUBLIC_KEY && !(auto && rstate.checked_at && Date.now() - Date.parse(rstate.checked_at) < 12 * 3600e3)) await checkRemote();
+    return catalogView();
+  });
   handle('mura:plugins-inspect-catalog', id => {
     const c = catalog.list().find(x => x.id === String(id || ''));
     if (!c) throw new Error(tx('Ұсынылған плагин табылмады.', 'Рекомендуемый плагин не найден.'));
     return { report: mgr.inspectBuffer(catalog.pack(c.dir), c.id + '-' + c.manifest.version + '.muraplug', 'official') };
+  });
+  /** Қолтаңбалы тізімдегі нұсқаны жүктеп, орнатуға тексеру (ресми мәртебе — тізімнің қолтаңбасы мен архивтің SHA-256-ы бойынша). */
+  handle('mura:plugins-inspect-remote', async id => {
+    const r = remoteOf(String(id || ''));
+    if (!r) throw new Error(tx('Бұл плагин ресми тізімде жоқ — «Жаңартуды тексеру» басыңыз.', 'Этого плагина нет в официальном списке — нажмите «Проверить обновления».'));
+    const buf = await remote.download(netFetch, r);
+    const report = mgr.inspectBuffer(buf, r.file, 'official');
+    if (report.manifest && (report.manifest.id !== r.id || report.manifest.version !== r.version)) {
+      if (report.token) mgr.staged.delete(report.token);
+      throw new Error(tx('Архивтегі плагин тізімдегіден басқа (id не нұсқасы) — орнатылмайды.', 'Плагин в архиве не совпадает со списком (id или версия) — установка отменена.'));
+    }
+    return { report };
   });
   handle('mura:plugins-install', (token, grants) => { const p = mgr.install(token, grants); after(p.id); return { plugin: view(mgr.get(p.id)) }; });
   handle('mura:plugins-enable', (id, on) => { mgr.setEnabled(String(id), !!on); after(String(id)); return listView(); });
