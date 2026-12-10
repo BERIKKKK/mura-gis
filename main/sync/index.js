@@ -9,7 +9,8 @@
      <аккаунт кілті>/state-<id>.json — жобаның синхрондау күйі (engine.js newState).
    Күй мен кезек сақтау қызметі мен аккаунтқа тиесілі: аккаунт ауысса, жергілікті жобалар жаңа қоймаға тек пайдаланушы
    «Осы жобаны синхрондау» батырмасын басқанда жүктеледі. Жобаның өз id-і — .gpkg ішіндегі mura_project.sync_id (16 hex).
-   Синхрондау тек ескерткіштер (marks) мен маршруттарды (routes) және жоба мәліметтерін (атауы, облысы, ауданы) қамтиды. */
+   Синхрондау жобаның барлық қабатын (ескерткіштер, маршруттар, қорғау аймақтары, өзге нысандар, импортталған нүктелер,
+   «Жоспар» қабаттары — LAYER) және жоба мәліметтерін (атауы, облысы, ауданы) қамтиды. */
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,6 +18,7 @@ const crypto = require('node:crypto');
 const E = require('./engine');
 const { GoogleDrive } = require('./gdrive');
 const { GoogleAuth } = require('./google-auth');
+const { LAYERS } = require('../gpkg');
 
 const INTERVAL = 5 * 60 * 1000;      // жұмыс кезінде мерзімді синхрондау
 const SOON = 4000;                   // жергілікті өзгерістен кейін
@@ -33,7 +35,8 @@ function writeJson(f, v) {
 }
 
 /* ---------- Ашық не жабық .gpkg жобасы — қозғалтқышқа арналған жергілікті интерфейс ---------- */
-const LAYER = { mark: 'marks', route: 'routes' };
+/** Жазба түрі (engine.js TYPES) → жоба қабаты (main/gpkg.js LAYERS). */
+const LAYER = { mark: 'marks', route: 'routes', zone: 'zones', place: 'places', import: 'imports', plan_object: 'plan_objects', plan: 'plans', plan_feature: 'plan_features' };
 function gpkgLocal(project) {
   const valid = r => r && typeof r === 'object' && /^[0-9a-f]{16}$/.test(String(r.id || ''));
   return {
@@ -45,7 +48,8 @@ function gpkgLocal(project) {
       return out;
     },
     apply({ puts, dels }) {
-      const by = { mark: { puts: [], dels: new Set() }, route: { puts: [], dels: new Set() } };
+      const by = {};
+      for (const t of Object.keys(LAYER)) by[t] = { puts: [], dels: new Set() };
       for (const p of puts) if (by[p.t]) by[p.t].puts.push(p.d);
       for (const d of dels) if (by[d.t]) by[d.t].dels.add(d.id);
       project.tx(() => {
@@ -69,17 +73,22 @@ function gpkgLocal(project) {
 }
 /** Бұлттан келген жазбаның ең аз тексерісі (геометрия жарамды болуы керек); қалған өрістер өзгеріссіз сақталады. */
 function clean(t, d) {
-  if (!d || typeof d !== 'object') return null;
+  if (!d || typeof d !== 'object' || !LAYER[t]) return null;
   const r = JSON.parse(JSON.stringify(d));
-  if (t === 'mark') {
+  const okLL = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+  if (t === 'mark' || t === 'place' || t === 'import') {           // нүкте
     const lat = Number(r.lat), lon = Number(r.lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    if (!okLL(lat, lon)) return null;
     r.lat = lat; r.lon = lon;
-    return r;
+  } else if (t === 'route') {                                      // сызық: [[lat, lon]…]
+    const pts = (Array.isArray(r.pts) ? r.pts : []).map(p => [Number(p && p[0]), Number(p && p[1])]).filter(p => okLL(p[0], p[1]));
+    if (pts.length < 2) return null;
+    r.pts = pts;
+  } else if (t === 'zone') {                                       // қорғау аймағы: [{ lat, lon }…]
+    r.pts = (Array.isArray(r.pts) ? r.pts : []).map(p => ({ lat: Number(p && p.lat), lon: Number(p && p.lon) })).filter(p => okLL(p.lat, p.lon));
   }
-  const pts = (Array.isArray(r.pts) ? r.pts : []).map(p => [Number(p && p[0]), Number(p && p[1])]).filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180);
-  if (pts.length < 2) return null;
-  r.pts = pts;
+  // «Жоспар» қабаттарының геометриясы міндетті емес; кез келген түрдің геометриясы жобаға жазыла алатындай болуы керек
+  try { LAYERS[LAYER[t]].toGeom(r); } catch (e) { return null; }
   return r;
 }
 

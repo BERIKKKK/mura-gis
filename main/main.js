@@ -454,7 +454,9 @@ async function importStore() {
 }
 
 /* ---------- Синхрондау (Баптаулар → Синхрондау; main/sync/) ---------- */
-const MUTATING = new Set(['save', 'delete', 'import', 'patch']);
+/** Деректерді өзгертпейтін сұраулар; қалғаны (save, delete, import, patch, add, iadd, plan, fsave…) — синхрондау кезегіне. */
+const READ_ONLY = new Set(['list', 'ilist']);
+const changed = (u, r) => { if (!READ_ONLY.has(u.searchParams.get('op'))) sync.localChanged(); return r; };
 function oauthConfig() {
   let j = {};
   // google-oauth.local.json — жергілікті әзірлеу (gitignore); google-oauth.json — релиз жинағы (CI оны құпиялардан толтырады)
@@ -572,12 +574,12 @@ app.whenReady().then(() => {
   protocol.handle('mura', req => {
     const u = new URL(req.url);
     if (u.host !== 'app') return new Response('Not found', { status: 404 });
-    if (u.pathname === '/api') return store.handle(req);
-    // Ескерткіш не маршрут өзгерсе — синхрондау кезегі (желі болса, біраздан кейін жіберіледі)
-    if (u.pathname === '/marks') return marks.handle(req).then(r => { if (MUTATING.has(u.searchParams.get('op'))) sync.localChanged(); return r; });
-    if (u.pathname === '/routes') return routes.handle(req).then(r => { if (MUTATING.has(u.searchParams.get('op'))) sync.localChanged(); return r; });
-    if (u.pathname === '/places') return places.handle(req);
-    if (u.pathname === '/plans') return plans.handle(req);
+    // Жоба деректері өзгерсе — синхрондау кезегі (желі болса, біраздан кейін жіберіледі)
+    if (u.pathname === '/api') return store.handle(req).then(r => changed(u, r));
+    if (u.pathname === '/marks') return marks.handle(req).then(r => changed(u, r));
+    if (u.pathname === '/routes') return routes.handle(req).then(r => changed(u, r));
+    if (u.pathname === '/places') return places.handle(req).then(r => changed(u, r));
+    if (u.pathname === '/plans') return plans.handle(req).then(r => changed(u, r));
     return serveFile(u.pathname);
   });
 

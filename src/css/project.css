@@ -17,6 +17,8 @@ body.mura .mura-bar.mura-icons .qa-tmain .qa-tl { display: none; }
 
 /* ===== Бастапқы терезе ===== */
 html.mura-starting .mura-status, html.mura-starting .qa-tb { visibility: hidden; }
+/* Жоба ашылмай тұрғанда «Баптаулар» (Синхрондау, Тіл, Плагиндер) бастапқы терезенің үстінде ашылады */
+html.mura-starting .mura-set-back { z-index: 3700; }
 .mura-start { position: fixed; inset: 0; z-index: 3600; display: flex; align-items: center; justify-content: center; padding: 24px 16px;
   background: radial-gradient(120% 90% at 20% 0%, #f7f2e7 0%, var(--paper2) 60%, #ddd3bf 100%); overflow: auto; }
 .mura-start-card { width: min(940px, 100%); max-height: 100%; display: flex; flex-direction: column; background: var(--white); border: 1px solid var(--line);

@@ -204,6 +204,22 @@ ok(E.parseName('mura.' + PID + '.' + A_ID + '.json').project === PID && E.parseN
   ok(A.get('mark', X) && B.state.skipped['mark:' + X], 'қабылданбаған жазба өшірілмейді, күйде белгіленеді');
 }
 
+/* ---------- 11. Ескі нұсқа (тек mark, route) елемеген түрлер жаңартудан кейін алынады ---------- */
+{
+  const cloud = new MemCloud(), A = new Device(A_ID, cloud), B = new Device(B_ID, cloud);
+  A.put('mark', X, mark('X'));
+  A.put('zone', Y, { name: 'Аймақ', pts: [{ lat: 50, lon: 57 }, { lat: 50.01, lon: 57 }, { lat: 50.01, lon: 57.01 }] });
+  await A.sync(); await B.sync();
+  ok(B.get('zone', Y)?.pts.length === 3, 'қорғау аймағы екінші құрылғыға келді');
+  // B — ескі нұсқа: аймақты елемеген, бірақ A-ның файлын «көрген»
+  B.recs.delete('zone:' + Y); delete B.state.base['zone:' + Y]; delete B.state.tv;
+  const mine = E.dataName(PID, B_ID), seenMine = B.state.seen[mine];
+  B.state = E.fixState(B.state, PID, B_ID);
+  ok(B.state.tv === E.TYPES_V && B.state.seen[mine] === seenMine && !B.state.seen[E.dataName(PID, A_ID)], 'жаңартуда басқа құрылғылардың файлдары қайта оқылады (өз файлы — жоқ)');
+  await B.sync();
+  ok(B.get('zone', Y)?.name === 'Аймақ' && B.get('mark', X) && !B.conflicts().length, 'жаңартудан кейін бұрын елеусіз қалған аймақ алынды, қайшылық жоқ');
+}
+
 /* ---------- Нақты .gpkg жобалары (Desktop): екі компьютер, бір бұлт ---------- */
 {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
@@ -238,6 +254,26 @@ ok(E.parseName('mura.' + PID + '.' + A_ID + '.json').project === PID && E.parseN
   ma.remove(id);
   await run(pa, sa, A_ID); await run(pb, sb, B_ID); await run(pa, sa, A_ID);
   ok(!mb.list().length && !ma.list().length, 'gpkg: өшіру таралды, қайта пайда болмады');
+  // Жобаның қалған қабаттары: қорғау аймақтары, өзге нысандар, импорт, «Жоспар»
+  const M = 'bbbbbbbbbbbb0001', hid = n => 'cccccccccccc000' + n;
+  const layers = {
+    zones: [{ id: hid(1), name: 'Ақжар', fields: { name: 'Ақжар', d1: '50' }, pts: [{ lat: 50, lon: 57 }, { lat: 50.01, lon: 57 }, { lat: 50.01, lon: 57.01 }], mark_id: M }],
+    places: [{ id: hid(2), name: 'Ақжар ауылы', kind: 'village', lat: 50.2, lon: 57.3 }],
+    imports: [{ id: hid(3), name: 'KML нүкте', desc: 'сипаттама', file: 'a.kml', lat: 50.3, lon: 57.4 }],
+    plan_objects: [{ id: hid(4), mark_id: M, num: '1', kind: 'kurgan', name: 'Қорған', lat: 50.1, lon: 57.1, diam: 12, height: 0.8 }],
+    plans: [{ id: hid(5), mark_id: M, lang: 'kk', scale_general: 1000 }],
+    plan_features: [{ id: hid(6), mark_id: M, kind: 'road', pts: [[50.1, 57.1], [50.101, 57.102]] }],
+  };
+  for (const [t, items] of Object.entries(layers)) pa.write(t, items);
+  await run(pa, sa, A_ID); await run(pb, sb, B_ID);
+  for (const [t, items] of Object.entries(layers)) {
+    const got = pb.load(t);
+    ok(got.length === 1 && got[0].id === items[0].id && E.sameContent(got[0], pa.load(t)[0]), 'gpkg: «' + t + '» қабаты екінші жобаға толық келді');
+  }
+  pb.write('zones', [{ ...pb.load('zones')[0], fields: { name: 'Ақжар', d1: '100' } }]);
+  pb.write('places', []);
+  await run(pb, sb, B_ID); await run(pa, sa, A_ID);
+  ok(pa.load('zones')[0].fields.d1 === '100' && !pa.load('places').length, 'gpkg: аймақты өңдеу мен нысанды өшіру кері бағытта да таралды');
   pa.close(); pb.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 }

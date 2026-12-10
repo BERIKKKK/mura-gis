@@ -9,7 +9,7 @@
 | Бөлік | Desktop (Electron) | Android |
 |---|---|---|
 | Ортақ ережелер (қызметке тәуелсіз) | `main/sync/engine.js` | `core/.../core/sync/SyncEngine.kt` |
-| Жазба пішімі ↔ жергілікті дерек | `main/sync/index.js` → `gpkgLocal` (.gpkg `marks`, `routes`) | `core/.../sync/SyncRecords.kt`, `StoreSyncLocal` (`LocalStore`) |
+| Жазба пішімі ↔ жергілікті дерек | `main/sync/index.js` → `gpkgLocal` (.gpkg барлық қабаты: `marks`, `routes`, `zones`, `places`, `imports`, `plan_objects`, `plans`, `plan_features`; Android әзірге тек `mark`, `route` түрлерін оқиды) | `core/.../sync/SyncRecords.kt`, `StoreSyncLocal` (`LocalStore`) |
 | Сақтау қызметі: Google Drive | `main/sync/gdrive.js` | `app/.../sync/GoogleDrive.kt` |
 | Кіру (OAuth) | `main/sync/google-auth.js` — браузер, 127.0.0.1, PKCE; жаңарту токені `safeStorage` (DPAPI) | `app/.../sync/GoogleAuth.kt` — Play Services `AuthorizationClient` |
 | Кезек, кесте, күй | `main/sync/index.js` (`SyncManager`) | `app/.../sync/SyncManager.kt` |

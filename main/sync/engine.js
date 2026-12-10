@@ -15,7 +15,11 @@
 const crypto = require('node:crypto');
 
 const FORMAT = 'mura-sync/1';
-const TYPES = ['mark', 'route'];
+/** Синхрондалатын жазба түрлері — жобаның барлық қабаты (main/gpkg.js LAYERS; түр → қабат: main/sync/index.js LAYER).
+   Android (SyncEngine.kt) әзірге тек mark, route түрлерін оқиды, қалғанын елемейді — пішім өзгермейді. */
+const TYPES = ['mark', 'route', 'zone', 'place', 'import', 'plan_object', 'plan', 'plan_feature'];
+/** Түрлер тізімінің нұсқасы: өссе — бұлттағы файлдар қайта оқылады (бұрын елеусіз қалған түрлер алынады). */
+const TYPES_V = 2;
 /** Мазмұнға кірмейтін өрістер: уақыт белгісі ғана өзгерсе — өзгеріс емес. */
 const META = new Set(['id', 'created_at', 'created_by', 'updated_at', 'updated_by']);
 const ID = /^[0-9a-f]{16}$/;
@@ -72,11 +76,17 @@ const splitKey = k => { const i = k.indexOf(':'); return { t: k.slice(0, i), id:
 /* ======================= Күй ======================= */
 /** Бір жобаның (бір сақтау қызметі мен аккаунттағы) синхрондау күйі — құрылғыда сақталады. */
 function newState(project, device) {
-  return { v: 1, project, device, base: {}, unpub: {}, seen: {}, conflicts: {}, skipped: {}, meta: null, republish: false, last_sync: '' };
+  return { v: 1, tv: TYPES_V, project, device, base: {}, unpub: {}, seen: {}, conflicts: {}, skipped: {}, meta: null, republish: false, last_sync: '' };
 }
 function fixState(s, project, device) {
   if (!s || typeof s !== 'object' || s.project !== project || s.device !== device) return newState(project, device);
   for (const k of ['base', 'unpub', 'seen', 'conflicts', 'skipped']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
+  // Ескі нұсқа басқа құрылғылардың файлдарын оқығанда жаңа түрлерді елемеген — сол файлдар қайта оқылады
+  // (өз файлымыз — жоқ; жазбалар нұсқа векторымен салыстырылатындықтан қайта оқу қауіпсіз)
+  if (s.tv !== TYPES_V) {
+    for (const n of Object.keys(s.seen)) { const p = parseName(n); if (!p || p.device !== device) delete s.seen[n]; }
+    s.tv = TYPES_V;
+  }
   return s;
 }
 
@@ -290,6 +300,6 @@ async function cloudProjects(cloud, files) {
 const newId = () => crypto.randomBytes(8).toString('hex');
 
 module.exports = {
-  FORMAT, TYPES, vvCmp, vvMerge, vvBump, canon, hashContent, sameContent, dataName, indexName, parseName, keyOf, splitKey,
+  FORMAT, TYPES, TYPES_V, vvCmp, vvMerge, vvBump, canon, hashContent, sameContent, dataName, indexName, parseName, keyOf, splitKey,
   newState, fixState, detect, pendingCount, syncProject, resolveConflict, indexDoc, cloudProjects, newId,
 };
