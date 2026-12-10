@@ -278,6 +278,62 @@ ok(E.parseName('mura.' + PID + '.' + A_ID + '.json').project === PID && E.parseN
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+/* ---------- Белгілер, құрылғы атауы, бөлек құрылған бір жобаны біріктіру (SyncManager, екі компьютер) ---------- */
+{
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { Project } = require('../main/gpkg.js');
+  const { SyncManager } = require('../main/sync/index.js');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mura-merge-'));
+  const cloud = new MemCloud();
+  cloud.remove = async name => { cloud.files.delete(name); };
+  const prefsOf = () => { const m = new Map(); return { get: (k, d) => (m.has(k) ? m.get(k) : d), set: (k, v) => m.set(k, v) }; };
+  const pc = (name, sys) => {
+    const projects = { current: null };
+    const s = new SyncManager({ dir: path.join(tmp, name), projects, Project, prefs: prefsOf(), config: {}, online: () => true, device: { name: sys },
+      crypt: { available: async () => true, encrypt: async x => Buffer.from(x), decrypt: async b => String(b) } });
+    s.store = cloud;
+    s.account = { provider: 'gdrive', id: 'acc', email: 'a@b.c', name: 'A' };
+    return { s, projects };
+  };
+  const pt = (id, name, lat) => ({ id, name, lat, lon: 57, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' });
+  const A = pc('a', 'DESKTOP-AAA'), B = pc('b', 'DESKTOP-BBB');
+  await A.s.setDeviceName('Жұмыс компьютері');
+  ok(A.s.device().name === 'Жұмыс компьютері' && B.s.device().name === 'DESKTOP-BBB' && A.s.status().device.custom, 'құрылғы атауы: пайдаланушы бергені, бермесе — жүйедегі атауы');
+  // Бір жоба екі компьютерде бөлек құрылған
+  const pa = Project.create(path.join(tmp, 'a.gpkg'), { name: 'Ақтөбе ескерткіштері', oblast: 'Ақтөбе облысы' });
+  pa.write('marks', [pt('aaaaaaaaaaaa1001', 'Ақжар', 50.1), pt('aaaaaaaaaaaa1002', 'Қызылжар', 50.2)]);
+  pa.write('zones', [{ id: 'aaaaaaaaaaaa1003', name: 'Ақжар', pts: [{ lat: 50, lon: 57 }, { lat: 50.01, lon: 57 }, { lat: 50.01, lon: 57.01 }] }]);
+  const pb = Project.create(path.join(tmp, 'b.gpkg'), { name: 'Ақтөбе  ескерткіштері.', oblast: 'Ақтөбе облысы' });
+  pb.write('marks', [pt('bbbbbbbbbbbb2001', 'Сарыадыр', 50.3)]);
+  A.projects.current = pa; B.projects.current = pb;
+  await A.s.linkCurrent(); await A.s.syncAll('t');
+  await B.s.syncAll('t');
+  const aid = A.s.currentId();
+  const sb = B.s.status();
+  ok(sb.current.dups.length === 1 && sb.current.dups[0] === aid, 'бұлтта бірдей атаулы жоба табылды (бос орын, нүкте ескерілмейді)');
+  const ca = sb.cloud.find(c => c.id === aid);
+  ok(ca.created_on === 'Жұмыс компьютері' && ca.changed_on === 'Жұмыс компьютері' && ca.counts.mark === 2 && ca.counts.zone === 1 && ca.created_at,
+    'белгі: қай құрылғыда құрылған, соңғы өзгерткен құрылғы, жазбалар саны');
+  // Біріктіру: B жобасы A-ның id-ін алады, екі жақтың жазбалары бір жобаға жиналады
+  await B.s.linkCurrent(aid); await B.s.syncAll('t'); await A.s.syncAll('t');
+  ok(B.s.currentId() === aid && pb.load('marks').length === 3 && pb.load('zones').length === 1, 'біріктіру: бұлттағы жобаның деректері осы файлға келді');
+  ok(pa.load('marks').length === 3 && pa.load('marks').some(m => m.name === 'Сарыадыр'), 'біріктіру: осы компьютердің жазбалары екінші компьютерге жетті, ештеңе өшпеді');
+  ok(A.s.status().cloud.length === 0 && B.s.status().cloud.length === 0 && A.s.status().projects.length === 1, 'біріктірілгеннен кейін бұлтта бір ғана жоба');
+  // Бұрыннан бөлек синхрондалатын екі жоба — кейін біріктіру (mergeInto); ескі файлы бұлттан өшіріледі
+  const C = pc('c', 'NOTEBOOK');
+  const pc2 = Project.create(path.join(tmp, 'c.gpkg'), { name: 'Ақтөбе ескерткіштері', oblast: '' });
+  pc2.write('marks', [pt('cccccccccccc3001', 'Үшқұдық', 50.4)]);
+  C.projects.current = pc2;
+  await C.s.linkCurrent(); await C.s.syncAll('t');
+  const cid = C.s.currentId();
+  ok(cid !== aid && C.s.status().projects[0].dups[0] === aid, 'синхрондалып жүрген жобаға да ұқсас жоба ұсынылады');
+  await C.s.mergeInto(cid, aid); await C.s.syncAll('t'); await A.s.syncAll('t');
+  ok(C.s.currentId() === aid && pc2.load('marks').length === 4 && pa.load('marks').length === 4, 'mergeInto: жобалар біріктірілді');
+  ok(![...cloud.files.keys()].some(n => n.includes(cid)) && !A.s.status().cloud.length, 'mergeInto: осы құрылғының ескі жобадағы файлы бұлттан өшірілді');
+  pa.close(); pb.close(); pc2.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
 /* ---------- Google Drive модулі (fetch ауыстырылған) ---------- */
 {
   const calls = [];

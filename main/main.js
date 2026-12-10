@@ -493,7 +493,9 @@ ipcMain.handle('mura:sync-connect', guard(async () => {
 ipcMain.handle('mura:sync-cancel', guard(() => { sync.cancelConnect(); return ok(); }));
 ipcMain.handle('mura:sync-disconnect', syncCall(() => sync.disconnect()));
 ipcMain.handle('mura:sync-now', syncCall(() => sync.syncAll('manual')));
-ipcMain.handle('mura:sync-link', syncCall(() => sync.linkCurrent()));
+ipcMain.handle('mura:sync-link', syncCall(target => sync.linkCurrent(target ? String(target) : '')));
+ipcMain.handle('mura:sync-merge', syncCall((pid, target) => sync.mergeInto(String(pid || ''), String(target || ''))));
+ipcMain.handle('mura:sync-device-name', syncCall(name => sync.setDeviceName(String(name || ''))));
 ipcMain.handle('mura:sync-unlink', syncCall(pid => sync.unlink(String(pid || ''))));
 ipcMain.handle('mura:sync-resolve', syncCall((pid, key, choice) => sync.resolve(String(pid || ''), String(key || ''), choice === 'remote' ? 'remote' : 'local')));
 /** Бұлттағы жобаны компьютерге алу: файл орнын таңдау, жаңа жоба құрып синхрондау, ашу. */
@@ -524,7 +526,7 @@ ipcMain.handle('mura:sync-open', guard(async pid => {
 ipcMain.handle('mura:sync-relink', guard(async pid => {
   const r = await dialog.showOpenDialog(win, { title: tx('Жоба файлының жаңа орны', 'Новое расположение файла проекта'), properties: ['openFile'], filters: [{ name: 'GeoPackage', extensions: ['gpkg'] }] });
   if (r.canceled || !r.filePaths[0]) return ok({ canceled: true });
-  try { return ok({ status: sync.relink(String(pid || ''), r.filePaths[0]) }); }
+  try { return ok({ status: await sync.relink(String(pid || ''), r.filePaths[0]) }); }
   catch (e) { throw new Error(e.code === 'mismatch' ? tx('Бұл файл — басқа жоба.', 'Этот файл — другой проект.') : e.message); }
 }));
 

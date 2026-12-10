@@ -132,7 +132,17 @@ class SyncManager {
   device() {
     let d = this.prefs.get('sync_device', null);
     if (!d || !/^[0-9a-f]{16}$/.test(String(d.id || ''))) { d = { id: E.newId() }; this.prefs.set('sync_device', d); }
-    return { id: d.id, name: this.deviceInfo.name || '', platform: this.deviceInfo.platform || 'desktop', app: this.deviceInfo.app || '' };
+    // Атауы — пайдаланушы бергені (мыс. «Жұмыс компьютері»), бермесе — компьютердің жүйедегі атауы
+    return { id: d.id, name: String(d.name || '').trim() || this.deviceInfo.name || '', platform: this.deviceInfo.platform || 'desktop', app: this.deviceInfo.app || '' };
+  }
+  /** Құрылғының атауын өзгерту: басқа құрылғыларда жобаның белгісінде («Құрылған: …», «Соңғы өзгеріс: …») көрінеді. */
+  async setDeviceName(name) {
+    await this.quiet();
+    const v = [...String(name || '').replace(/\s+/g, ' ').trim()].slice(0, 60).join('');
+    this.device();
+    this.prefs.set('sync_device', { ...this.prefs.get('sync_device', {}), name: v });
+    if (this.account) { const reg = this.registry(); reg.index = ''; this.saveRegistry(reg); this.syncAll('rename').catch(() => {}); }
+    return this.status();
   }
   akey() { return this.account ? this.account.provider + '-' + crypto.createHash('sha1').update(String(this.account.id)).digest('hex').slice(0, 12) : ''; }
   adir() { return path.join(this.dir, this.akey()); }
@@ -150,9 +160,15 @@ class SyncManager {
     const reg = this.registry();
     const cur = this.projects.current;
     const cid = this.currentId();
+    const cloudOf = id => this.cloudList.find(c => c.id === id) || null;
+    // Бұлттағы ұқсас (атауы мен облысы бірдей), бірақ бөлек құрылған жобалар — біріктіруге ұсынылады
+    const dupsOf = (id, m) => this.cloudList.filter(c => c.id !== id && !reg.projects[c.id] && E.sameProject(c, m)).map(c => c.id);
     const linked = Object.entries(reg.projects).map(([id, x]) => {
       const st = this.loadState(id);
+      const c = cloudOf(id);
       return { id, name: x.name || '', oblast: x.oblast || '', district: x.district || '', path: x.path || '', exists: !!x.path && fs.existsSync(x.path),
+        created_at: (c && c.created_at) || x.created_at || '', created_on: (c && c.created_on) || x.created_on || '',
+        changed_at: c ? c.changed_at : '', changed_on: c ? c.changed_on : '', counts: (c && c.counts) || x.counts || null, devices: c ? c.devices : [], dups: dupsOf(id, x),
         current: !!cur && samePath(cur.file, x.path || ''), last_sync: st.last_sync || x.last_sync || '', pending: +x.pending || 0, error: x.error || '',
         conflicts: Object.entries(st.conflicts).map(([key, c]) => ({ key, t: c.t, id: c.id, since: c.since, local: summary(c.local), remote: summary(c.remote) })) };
     });
@@ -163,9 +179,10 @@ class SyncManager {
       account: this.account ? { provider: this.account.provider, email: this.account.email, name: this.account.name } : null,
       state: this.st.state, code: this.st.code, detail: this.st.detail, syncing: this.st.syncing,
       last_sync: lastSync, pending: linked.reduce((s, x) => s + x.pending, 0), conflicts: linked.reduce((s, x) => s + x.conflicts.length, 0),
-      current: cur ? { id: cid, linked: this.isLinked(cid), name: cur.meta().name || '', path: cur.file, dirty: cur.dirty() } : null,
+      current: cur ? { id: cid, linked: this.isLinked(cid), name: cur.meta().name || '', path: cur.file, dirty: cur.dirty(), dups: this.isLinked(cid) ? [] : dupsOf(cid, cur.meta()) } : null,
       projects: linked,
       cloud: this.cloudList.filter(p => !reg.projects[p.id]),
+      device: { name: this.device().name, system: this.deviceInfo.name || '', custom: !!String((this.prefs.get('sync_device', {}) || {}).name || '').trim() },
     };
   }
   emit() { try { this.onStatus(this.status()); } catch (e) { /* интерфейс жабық */ } }
@@ -196,21 +213,70 @@ class SyncManager {
     return this.status();
   }
 
-  /** Ашық жобаны синхрондауға қосу (пайдаланушы келісімімен): жоба файлына sync_id жазылады. */
-  async linkCurrent() {
+  /** Бұлттағы жоба (біріктіруге): бар болуы және осы компьютерде басқа файлмен синхрондалмауы керек. */
+  mergeTarget(target, reg) {
+    const t = String(target || '');
+    if (!/^[0-9a-f]{16}$/.test(t) || !this.cloudList.some(c => c.id === t)) throw Object.assign(new Error('cloud project not found'), { code: 'target' });
+    if (reg.projects[t]) throw Object.assign(new Error('already linked'), { code: 'linked' });
+    return t;
+  }
+
+  /**
+   * Ашық жобаны синхрондауға қосу (пайдаланушы келісімімен): жоба файлына sync_id жазылады.
+   * target берілсе — бұлттағы сол жобамен біріктіріледі (бөлек құрылғыда бөлек құрылған бір жоба): жоба оның id-ін алады,
+   * екі жақтың жазбалары бір жобаға жиналады (ештеңе өшірілмейді).
+   */
+  async linkCurrent(target) {
+    await this.quiet();
     const p = this.projects.current;
     if (!p || !this.account) throw new Error('no project');
-    let id = this.currentId();
-    if (!id) { id = E.newId(); p.setMeta({ sync_id: id }); }
     const reg = this.registry();
+    let id = this.currentId();
+    if (target) {
+      id = this.mergeTarget(target, reg);
+      p.setMeta({ sync_id: id });
+      fs.rmSync(this.stateFile(id), { force: true });
+    } else if (!id) { id = E.newId(); p.setMeta({ sync_id: id }); }
+    if (!p.meta().created_on) p.setMeta({ created_on: this.device().name });
     const m = p.meta();
-    reg.projects[id] = { path: p.file, name: m.name || '', oblast: m.oblast || '', district: m.district || '', linked_at: new Date().toISOString(), pending: 0 };
+    reg.projects[id] = { path: p.file, name: m.name || '', oblast: m.oblast || '', district: m.district || '', created_at: m.created_at || '', created_on: m.created_on || '',
+      linked_at: new Date().toISOString(), pending: 0 };
     this.saveRegistry(reg);
-    this.syncAll('link').catch(() => {});
+    this.syncAll(target ? 'merge' : 'link').catch(() => {});
+    return this.status();
+  }
+
+  /**
+   * Синхрондалатын жобаны бұлттағы басқа (ұқсас) жобамен біріктіру: жоба файлы target id-ін алады, жазбалары сол жобаға
+   * қосылады. Осы құрылғының ескі жобадағы файлы бұлттан өшіріледі (келесі синхрондауда); басқа құрылғылардағы ескі жоба өзгермейді.
+   */
+  async mergeInto(pid, target) {
+    await this.quiet();
+    const reg = this.registry();
+    const x = reg.projects[pid];
+    if (!x) throw new Error('not linked');
+    const t = this.mergeTarget(target, reg);
+    if (t === pid) throw new Error('same project');
+    const cur = this.projects.current;
+    const isCur = !!cur && samePath(cur.file, x.path || '');
+    if (!isCur && !(x.path && fs.existsSync(x.path))) throw Object.assign(new Error('missing'), { code: 'missing' });
+    const p = isCur ? cur : this.Project.open(x.path);
+    try {
+      if (String(p.meta().sync_id || '') !== pid) throw Object.assign(new Error('another project'), { code: 'mismatch' });
+      p.setMeta({ sync_id: t });
+    } finally { if (!isCur) p.close(); }
+    reg.projects[t] = { ...x, linked_at: new Date().toISOString(), pending: 0, error: '' };
+    delete reg.projects[pid];
+    reg.retired = [...new Set([...(reg.retired || []), E.dataName(pid, this.device().id)])];
+    this.saveRegistry(reg);
+    fs.rmSync(this.stateFile(pid), { force: true });
+    fs.rmSync(this.stateFile(t), { force: true });
+    this.syncAll('merge').catch(() => {});
     return this.status();
   }
   /** Жобаны синхрондаудан шығару: жергілікті файл да, бұлттағы көшірме де өзгермейді. */
-  unlink(pid) {
+  async unlink(pid) {
+    await this.quiet();
     const reg = this.registry();
     delete reg.projects[pid];
     this.saveRegistry(reg);
@@ -220,17 +286,24 @@ class SyncManager {
   }
   /** Бұлттағы жобаны осы компьютерге алу: жаңа .gpkg құрылып, синхрондалады. */
   async download(pid, file) {
+    await this.quiet();
     const c = this.cloudList.find(x => x.id === pid) || { id: pid, name: '' };
     const p = this.Project.create(file, { format: 'mura-gis-project/1', created_at: new Date().toISOString(), name: c.name || path.basename(file, '.gpkg'), oblast: c.oblast || '', district: c.district || '', sync_id: pid, app_version: this.deviceInfo.app || '' });
     p.close();
     const reg = this.registry();
-    reg.projects[pid] = { path: path.resolve(file), name: c.name || '', oblast: c.oblast || '', district: c.district || '', linked_at: new Date().toISOString(), pending: 0 };
+    if (c.created_on || c.created_at) {
+      const q = this.Project.open(file);
+      try { q.setMeta({ created_on: c.created_on || '', ...(c.created_at ? { created_at: c.created_at } : {}) }); } finally { q.close(); }
+    }
+    reg.projects[pid] = { path: path.resolve(file), name: c.name || '', oblast: c.oblast || '', district: c.district || '', created_at: c.created_at || '', created_on: c.created_on || '',
+      linked_at: new Date().toISOString(), pending: 0 };
     this.saveRegistry(reg);
     await this.syncAll('download');
     return path.resolve(file);
   }
   /** Жоба файлы жылжытылса — жаңа жолын көрсету. */
-  relink(pid, file) {
+  async relink(pid, file) {
+    await this.quiet();
     const reg = this.registry();
     if (!reg.projects[pid]) return this.status();
     const p = this.Project.open(file);
@@ -271,6 +344,12 @@ class SyncManager {
     this.soon = setTimeout(() => this.syncAll('change').catch(() => {}), SOON);
   }
 
+  /**
+   * Жүріп жатқан синхрондаудың аяқталуын күту: run() тізімді (registry.json) басында оқып, соңында жазады — тізімді
+   * өзгертетін әрекет (қосу, біріктіру, тоқтату…) одан кейін ғана жасалады, әйтпесе өзгерісі ескі тізіммен қайта жазылып кетеді.
+   */
+  async quiet() { while (this.running) { try { await this.running; } catch (e) { /* қатесі — күйде */ } } }
+
   /** Барлық синхрондалатын жобаны синхрондау (бір уақытта біреуі; қатар сұралса — аяқталған соң тағы бір рет). */
   async syncAll(reason) {
     if (!this.account) return;
@@ -285,8 +364,18 @@ class SyncManager {
     const device = this.device();
     let first = null;
     try {
-      const files = await this.store.list();
+      let files = await this.store.list();
       const reg = this.registry();
+      // Біріктірілген жобалардағы осы құрылғының ескі файлдары — бұлттан өшіріледі
+      if (reg.retired && reg.retired.length && this.store.remove) {
+        const left = [];
+        for (const name of reg.retired) {
+          if (!files.some(f => f.name === name)) continue;
+          try { await this.store.remove(name); } catch (e) { left.push(name); if (['offline', 'auth'].includes(e.code)) throw e; }
+        }
+        files = files.filter(f => !reg.retired.includes(f.name) || left.includes(f.name));
+        reg.retired = left; this.saveRegistry(reg);
+      }
       let applied = false;
       for (const [pid, x] of Object.entries(reg.projects)) {
         x.error = '';
@@ -300,8 +389,10 @@ class SyncManager {
           const local = gpkgLocal(p);
           const state = this.loadState(pid);
           const rep = await E.syncProject({ cloud: this.store, files, local, state, device, persist: s => writeJson(this.stateFile(pid), s) });
-          const m = local.meta();
-          Object.assign(x, { name: m.name, oblast: m.oblast, district: m.district, last_sync: state.last_sync, pending: 0 });
+          const m = local.meta(), full = p.meta();
+          Object.assign(x, { name: m.name, oblast: m.oblast, district: m.district, last_sync: state.last_sync, pending: 0,
+            created_at: full.created_at || x.created_at || '', created_on: full.created_on || x.created_on || '', counts: E.countTypes(local.snapshot()) });
+          if (rep.pushed) x.changed_at = state.last_sync;
           if (isCur && (rep.applied || rep.deleted)) applied = true;
         } catch (e) {
           x.error = e.code || 'error';
@@ -313,8 +404,9 @@ class SyncManager {
       if (applied) this.onApplied(this.currentId());
       if (!first) {
         // Құрылғының жобалар тізімі (басқа құрылғыларда «Бұлттағы жобалар» үшін)
-        const list = Object.entries(reg.projects).map(([id, x]) => ({ id, name: x.name, oblast: x.oblast, district: x.district, updated_at: x.last_sync }));
-        const h = E.canon(list.map(x => [x.id, x.name, x.oblast, x.district]));
+        const list = Object.entries(reg.projects).map(([id, x]) => ({ id, name: x.name, oblast: x.oblast, district: x.district, updated_at: x.last_sync,
+          created_at: x.created_at || '', created_on: x.created_on || '', changed_at: x.changed_at || '', counts: x.counts || null }));
+        const h = E.canon(list.map(x => [x.id, x.name, x.oblast, x.district, x.created_at, x.created_on, x.changed_at, x.counts]));
         const mine = E.indexName(device.id);
         if (reg.index !== h || !files.some(f => f.name === mine)) {
           await this.store.write(mine, E.indexDoc(device, list));
