@@ -15,7 +15,11 @@
 const crypto = require('node:crypto');
 
 const FORMAT = 'mura-sync/1';
-const TYPES = ['mark', 'route'];
+/** Синхрондалатын жазба түрлері — жобаның барлық қабаты (main/gpkg.js LAYERS; түр → қабат: main/sync/index.js LAYER).
+   Android (SyncEngine.kt) әзірге тек mark, route түрлерін оқиды, қалғанын елемейді — пішім өзгермейді. */
+const TYPES = ['mark', 'route', 'zone', 'place', 'import', 'plan_object', 'plan', 'plan_feature'];
+/** Түрлер тізімінің нұсқасы: өссе — бұлттағы файлдар қайта оқылады (бұрын елеусіз қалған түрлер алынады). */
+const TYPES_V = 2;
 /** Мазмұнға кірмейтін өрістер: уақыт белгісі ғана өзгерсе — өзгеріс емес. */
 const META = new Set(['id', 'created_at', 'created_by', 'updated_at', 'updated_by']);
 const ID = /^[0-9a-f]{16}$/;
@@ -72,11 +76,17 @@ const splitKey = k => { const i = k.indexOf(':'); return { t: k.slice(0, i), id:
 /* ======================= Күй ======================= */
 /** Бір жобаның (бір сақтау қызметі мен аккаунттағы) синхрондау күйі — құрылғыда сақталады. */
 function newState(project, device) {
-  return { v: 1, project, device, base: {}, unpub: {}, seen: {}, conflicts: {}, skipped: {}, meta: null, republish: false, last_sync: '' };
+  return { v: 1, tv: TYPES_V, project, device, base: {}, unpub: {}, seen: {}, conflicts: {}, skipped: {}, meta: null, republish: false, last_sync: '' };
 }
 function fixState(s, project, device) {
   if (!s || typeof s !== 'object' || s.project !== project || s.device !== device) return newState(project, device);
   for (const k of ['base', 'unpub', 'seen', 'conflicts', 'skipped']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
+  // Ескі нұсқа басқа құрылғылардың файлдарын оқығанда жаңа түрлерді елемеген — сол файлдар қайта оқылады
+  // (өз файлымыз — жоқ; жазбалар нұсқа векторымен салыстырылатындықтан қайта оқу қауіпсіз)
+  if (s.tv !== TYPES_V) {
+    for (const n of Object.keys(s.seen)) { const p = parseName(n); if (!p || p.device !== device) delete s.seen[n]; }
+    s.tv = TYPES_V;
+  }
   return s;
 }
 
@@ -259,37 +269,70 @@ async function resolveConflict({ local, state, key, choice, persist }) {
   return true;
 }
 
-/** Құрылғының жобалар тізімі (mura.index.<құрылғы>.json). */
-function indexDoc(device, projects, now = () => new Date().toISOString()) {
-  return JSON.stringify({ format: FORMAT, device: { id: device.id, name: String(device.name || ''), platform: String(device.platform || ''), app: String(device.app || '') }, written_at: now(),
-    projects: projects.map(p => ({ id: p.id, name: String(p.name || ''), oblast: String(p.oblast || ''), district: String(p.district || ''), updated_at: String(p.updated_at || '') })) });
+/** Жазбалар саны түрлер бойынша (жобаның белгісіне): { mark: 12, zone: 3, … } — бос түрлер жазылмайды. */
+function countTypes(snapshot) {
+  const o = {};
+  for (const s of snapshot || []) if (TYPES.includes(s.t)) o[s.t] = (o[s.t] || 0) + 1;
+  return o;
 }
 
-/** Бұлттағы жобалар: барлық құрылғылардың тізімдері біріктіріледі (соңғы өзгерген атауы); тізімде жоқ, бірақ файлы бар жоба да қосылады. */
+/**
+ * Құрылғының жобалар тізімі (mura.index.<құрылғы>.json). Жобаның белгісіне арналған өрістер (міндетті емес; Android елемейді):
+ *   created_at, created_on — жоба қашан, қай құрылғыда құрылған; changed_at — осы құрылғы жобаның өзгерісін соңғы рет
+ *   қашан жіберген; counts — осы құрылғыдағы жазбалар саны.
+ */
+function indexDoc(device, projects, now = () => new Date().toISOString()) {
+  return JSON.stringify({ format: FORMAT, device: { id: device.id, name: String(device.name || ''), platform: String(device.platform || ''), app: String(device.app || '') }, written_at: now(),
+    projects: projects.map(p => {
+      const o = { id: p.id, name: String(p.name || ''), oblast: String(p.oblast || ''), district: String(p.district || ''), updated_at: String(p.updated_at || '') };
+      if (p.created_at) o.created_at = String(p.created_at);
+      if (p.created_on) o.created_on = String(p.created_on);
+      if (p.changed_at) o.changed_at = String(p.changed_at);
+      if (p.counts && typeof p.counts === 'object') o.counts = p.counts;
+      return o;
+    }) });
+}
+
+/**
+ * Бұлттағы жобалар: барлық құрылғылардың тізімдері біріктіріледі (соңғы өзгерген атауы); тізімде жоқ, бірақ файлы бар жоба да қосылады.
+ * Белгі: created_at/created_on — ең ерте құрылған күні мен құрылғысы; changed_at/changed_on/counts — жобаны соңғы өзгерткен құрылғы.
+ */
 async function cloudProjects(cloud, files) {
   const out = new Map();
   for (const f of files) {
     const p = parseName(f.name);
-    if (p && p.kind === 'data' && !out.has(p.project)) out.set(p.project, { id: p.project, name: '', oblast: '', district: '', updated_at: '', devices: [] });
+    if (p && p.kind === 'data' && !out.has(p.project)) {
+      out.set(p.project, { id: p.project, name: '', oblast: '', district: '', updated_at: '', devices: [], created_at: '', created_on: '', changed_at: '', changed_on: '', counts: null });
+    }
   }
   for (const f of files) {
     const p = parseName(f.name);
     if (!p || p.kind !== 'index') continue;
     let doc;
     try { doc = JSON.parse(await cloud.read(f)); } catch (e) { if (e && e.code) throw e; continue; }
+    const dev = String(doc && doc.device && doc.device.name || '');
     for (const x of (doc && Array.isArray(doc.projects) ? doc.projects : [])) {
       if (!x || !ID.test(String(x.id)) || !out.has(x.id)) continue;   // деректер файлы жоқ жоба — көрсетілмейді
       const o = out.get(x.id);
-      o.devices.push(String(doc.device && doc.device.name || ''));
+      o.devices.push(dev);
       if (String(x.updated_at || '') >= o.updated_at) Object.assign(o, { name: String(x.name || ''), oblast: String(x.oblast || ''), district: String(x.district || ''), updated_at: String(x.updated_at || '') });
+      const ca = String(x.created_at || '');
+      if (ca && (!o.created_at || ca < o.created_at)) Object.assign(o, { created_at: ca, created_on: String(x.created_on || '') });
+      const ch = String(x.changed_at || '');
+      if (ch && ch > o.changed_at) Object.assign(o, { changed_at: ch, changed_on: dev, counts: x.counts && typeof x.counts === 'object' ? x.counts : null });
     }
   }
   return [...out.values()];
 }
 
+/** Атауды салыстыруға: кіші әріп, бос орындар біріктірілген, тыныс белгілерсіз. */
+const normName = s => String(s || '').toLowerCase().replace(/[«»"'.,;:!?()\-–—_]+/g, ' ').replace(/\s+/g, ' ').trim();
+/** Бір жоба бөлек құрылғыларда бөлек құрылғандай ма: атауы бірдей, облысы бірдей (не біреуінде бос). */
+const sameProject = (a, b) => !!normName(a.name) && normName(a.name) === normName(b.name) && (!a.oblast || !b.oblast || a.oblast === b.oblast);
+
 const newId = () => crypto.randomBytes(8).toString('hex');
 
 module.exports = {
-  FORMAT, TYPES, vvCmp, vvMerge, vvBump, canon, hashContent, sameContent, dataName, indexName, parseName, keyOf, splitKey,
-  newState, fixState, detect, pendingCount, syncProject, resolveConflict, indexDoc, cloudProjects, newId,
+  FORMAT, TYPES, TYPES_V, vvCmp, vvMerge, vvBump, canon, hashContent, sameContent, dataName, indexName, parseName, keyOf, splitKey,
+  newState, fixState, detect, pendingCount, syncProject, resolveConflict, countTypes, indexDoc, cloudProjects, normName, sameProject, newId,
 };

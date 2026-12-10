@@ -34,7 +34,10 @@ contextBridge.exposeInMainWorld('mura', {
     cancel: () => ipcRenderer.invoke('mura:sync-cancel'),
     disconnect: () => ipcRenderer.invoke('mura:sync-disconnect'),
     now: () => ipcRenderer.invoke('mura:sync-now'),
-    link: () => ipcRenderer.invoke('mura:sync-link'),
+    /** target — бұлттағы ұқсас жобаның id-і: ашық жоба сонымен біріктіріледі. */
+    link: target => ipcRenderer.invoke('mura:sync-link', target || ''),
+    merge: (id, target) => ipcRenderer.invoke('mura:sync-merge', id, target),
+    setDeviceName: name => ipcRenderer.invoke('mura:sync-device-name', name),
     unlink: id => ipcRenderer.invoke('mura:sync-unlink', id),
     download: id => ipcRenderer.invoke('mura:sync-download', id),
     open: id => ipcRenderer.invoke('mura:sync-open', id),

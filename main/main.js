@@ -454,7 +454,9 @@ async function importStore() {
 }
 
 /* ---------- Синхрондау (Баптаулар → Синхрондау; main/sync/) ---------- */
-const MUTATING = new Set(['save', 'delete', 'import', 'patch']);
+/** Деректерді өзгертпейтін сұраулар; қалғаны (save, delete, import, patch, add, iadd, plan, fsave…) — синхрондау кезегіне. */
+const READ_ONLY = new Set(['list', 'ilist']);
+const changed = (u, r) => { if (!READ_ONLY.has(u.searchParams.get('op'))) sync.localChanged(); return r; };
 function oauthConfig() {
   let j = {};
   // google-oauth.local.json — жергілікті әзірлеу (gitignore); google-oauth.json — релиз жинағы (CI оны құпиялардан толтырады)
@@ -491,7 +493,9 @@ ipcMain.handle('mura:sync-connect', guard(async () => {
 ipcMain.handle('mura:sync-cancel', guard(() => { sync.cancelConnect(); return ok(); }));
 ipcMain.handle('mura:sync-disconnect', syncCall(() => sync.disconnect()));
 ipcMain.handle('mura:sync-now', syncCall(() => sync.syncAll('manual')));
-ipcMain.handle('mura:sync-link', syncCall(() => sync.linkCurrent()));
+ipcMain.handle('mura:sync-link', syncCall(target => sync.linkCurrent(target ? String(target) : '')));
+ipcMain.handle('mura:sync-merge', syncCall((pid, target) => sync.mergeInto(String(pid || ''), String(target || ''))));
+ipcMain.handle('mura:sync-device-name', syncCall(name => sync.setDeviceName(String(name || ''))));
 ipcMain.handle('mura:sync-unlink', syncCall(pid => sync.unlink(String(pid || ''))));
 ipcMain.handle('mura:sync-resolve', syncCall((pid, key, choice) => sync.resolve(String(pid || ''), String(key || ''), choice === 'remote' ? 'remote' : 'local')));
 /** Бұлттағы жобаны компьютерге алу: файл орнын таңдау, жаңа жоба құрып синхрондау, ашу. */
@@ -522,7 +526,7 @@ ipcMain.handle('mura:sync-open', guard(async pid => {
 ipcMain.handle('mura:sync-relink', guard(async pid => {
   const r = await dialog.showOpenDialog(win, { title: tx('Жоба файлының жаңа орны', 'Новое расположение файла проекта'), properties: ['openFile'], filters: [{ name: 'GeoPackage', extensions: ['gpkg'] }] });
   if (r.canceled || !r.filePaths[0]) return ok({ canceled: true });
-  try { return ok({ status: sync.relink(String(pid || ''), r.filePaths[0]) }); }
+  try { return ok({ status: await sync.relink(String(pid || ''), r.filePaths[0]) }); }
   catch (e) { throw new Error(e.code === 'mismatch' ? tx('Бұл файл — басқа жоба.', 'Этот файл — другой проект.') : e.message); }
 }));
 
@@ -572,12 +576,12 @@ app.whenReady().then(() => {
   protocol.handle('mura', req => {
     const u = new URL(req.url);
     if (u.host !== 'app') return new Response('Not found', { status: 404 });
-    if (u.pathname === '/api') return store.handle(req);
-    // Ескерткіш не маршрут өзгерсе — синхрондау кезегі (желі болса, біраздан кейін жіберіледі)
-    if (u.pathname === '/marks') return marks.handle(req).then(r => { if (MUTATING.has(u.searchParams.get('op'))) sync.localChanged(); return r; });
-    if (u.pathname === '/routes') return routes.handle(req).then(r => { if (MUTATING.has(u.searchParams.get('op'))) sync.localChanged(); return r; });
-    if (u.pathname === '/places') return places.handle(req);
-    if (u.pathname === '/plans') return plans.handle(req);
+    // Жоба деректері өзгерсе — синхрондау кезегі (желі болса, біраздан кейін жіберіледі)
+    if (u.pathname === '/api') return store.handle(req).then(r => changed(u, r));
+    if (u.pathname === '/marks') return marks.handle(req).then(r => changed(u, r));
+    if (u.pathname === '/routes') return routes.handle(req).then(r => changed(u, r));
+    if (u.pathname === '/places') return places.handle(req).then(r => changed(u, r));
+    if (u.pathname === '/plans') return plans.handle(req).then(r => changed(u, r));
     return serveFile(u.pathname);
   });
 

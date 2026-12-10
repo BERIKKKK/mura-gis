@@ -17,6 +17,8 @@ body.mura .mura-bar.mura-icons .qa-tmain .qa-tl { display: none; }
 
 /* ===== Бастапқы терезе ===== */
 html.mura-starting .mura-status, html.mura-starting .qa-tb { visibility: hidden; }
+/* Жоба ашылмай тұрғанда «Баптаулар» (Синхрондау, Тіл, Плагиндер) бастапқы терезенің үстінде ашылады */
+html.mura-starting .mura-set-back { z-index: 3700; }
 .mura-start { position: fixed; inset: 0; z-index: 3600; display: flex; align-items: center; justify-content: center; padding: 24px 16px;
   background: radial-gradient(120% 90% at 20% 0%, #f7f2e7 0%, var(--paper2) 60%, #ddd3bf 100%); overflow: auto; }
 .mura-start-card { width: min(940px, 100%); max-height: 100%; display: flex; flex-direction: column; background: var(--white); border: 1px solid var(--line);
@@ -182,6 +184,15 @@ body.mura #qaOblast:disabled, body.mura #qaDistrict:disabled, .mk-dlg select:dis
 .mura-sy-list .lnk { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .mura-sy-pm { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .mura-sy-pm small { font-size: 11.5px; color: var(--soft); word-break: break-word; }
+/* Жобаның белгісі: қай құрылғыда құрылған, соңғы өзгеріс, жазбалар саны */
+.mura-sy-lbl { display: block; font-size: 11.5px; color: var(--soft); }
+.mura-sy-dup { display: block; margin-top: 2px; color: var(--terr) !important; }
+.mura-sy-dup .qa-ic { vertical-align: -2px; }
+.mura-sy-choice { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+.mura-sy-choice .mura-cb { align-items: flex-start; }
+.mura-sy-choice .mura-cb > span { display: flex; flex-direction: column; gap: 1px; }
+.mura-sy-dev { display: flex; gap: 8px; align-items: center; margin: 0 0 4px; }
+.mura-sy-devname { flex: 1 1 auto; min-width: 0; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 13px; background: #fff; }
 .mura-sy-cf { background: #fff8f1; align-items: flex-start !important; }
 .mura-sy-cf svg { color: var(--terr); vertical-align: -2px; }
 .mura-sy-cfb { display: flex; flex-direction: column; gap: 4px; }
